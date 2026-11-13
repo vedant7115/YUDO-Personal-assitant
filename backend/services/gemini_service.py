@@ -34,8 +34,13 @@ if not GROQ_MODEL or not GROQ_MODEL.strip():
 
 def generate_embedding(text: str) -> list[float]:
     """
-    Generate a 768-dimension embedding using local FastEmbed model.
-    Replaces Gemini because of rate limit / credit issues.
+    Turn text into a vector for semantic search.
+
+    Inputs:  text (any length; the model truncates past ~512 tokens).
+    Outputs: list of 768 floats, matching the vector(768) column in embeddings.
+    Model:   FastEmbed BAAI/bge-base-en-v1.5, runs locally (replaced Gemini
+             because of rate limits and credit issues).
+    Cost:    $0 per call; the model loads once (~3-5 s), then ~50-150 ms per text on CPU.
     """
     model = get_embedding_model()
     embeddings = list(model.embed([text]))

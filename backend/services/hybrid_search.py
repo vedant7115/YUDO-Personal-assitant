@@ -5,45 +5,9 @@ from typing import List, Dict, Any, Optional
 from services.supabase_client import supabase
 from services.gemini_service import generate_embedding, groq_client, GROQ_MODEL
 from services.cost_tracker import log_agent_call
+from prompts.rerank import RERANK_SYSTEM_PROMPT, build_rerank_user_prompt
 
 logger = logging.getLogger(__name__)
-
-
-def reciprocal_rank_fusion(
-    semantic_results: List[Dict[str, Any]],
-    keyword_results: List[Dict[str, Any]],
-    k: int = 60,
-    top_n: int = 10
-) -> List[Dict[str, Any]]:
-    """
-    Combines semantic and keyword search result rankings using Reciprocal Rank Fusion (RRF).
-    RRF Score = 1 / (k + rank)
-    """
-    scores: Dict[str, float] = {}
-    doc_map: Dict[str, Dict[str, Any]] = {}
-
-    # Score semantic results
-    for rank, doc in enumerate(semantic_results):
-        doc_id = doc.get("id") or doc.get("content")
-        doc_map[doc_id] = doc
-        scores[doc_id] = scores.get(doc_id, 0.0) + (1.0 / (k + rank + 1))
-
-    # Score keyword results
-    for rank, doc in enumerate(keyword_results):
-        doc_id = doc.get("id") or doc.get("content")
-        if doc_id not in doc_map:
-            doc_map[doc_id] = doc
-        scores[doc_id] = scores.get(doc_id, 0.0) + (1.0 / (k + rank + 1))
-
-    # Sort documents by accumulated RRF score descending
-    sorted_doc_ids = sorted(scores.keys(), key=lambda did: scores[did], reverse=True)
-    fused_results = []
-    for did in sorted_doc_ids[:top_n]:
-        item = dict(doc_map[did])
-        item["rrf_score"] = round(scores[did], 6)
-        fused_results.append(item)
-
-    return fused_results
 
 
 async def hybrid_search(
@@ -53,50 +17,36 @@ async def hybrid_search(
     match_count: int = 8
 ) -> List[Dict[str, Any]]:
     """
-    Performs hybrid search:
-    1. Vector semantic search (768-dim embedding via pgvector match_embeddings RPC)
-    2. Full-text / Keyword search across chunk content
-    3. Merges result sets via Reciprocal Rank Fusion (RRF)
+    Retrieve the user's most relevant chunks via the hybrid_match_embeddings RPC
+    (migration 0002). Postgres runs both searches and fuses them in one query:
+      - semantic: pgvector cosine similarity on the 768-dim embedding (weight 0.7)
+      - keyword:  full-text search on the generated `fts` tsvector column (weight 0.3)
+
+    Inputs:  query text, user_id (every row is filtered by it), optional source_type.
+    Outputs: up to match_count rows: id, document_id, content, source_type,
+             file_url, context, similarity.
+    Model:   FastEmbed bge-base-en-v1.5 for the query vector (local).
+    Cost:    $0 (local embedding plus one Postgres RPC; no LLM call).
     """
-    # 1. Semantic Search
     query_embedding = generate_embedding(query)
     try:
-        sem_res = supabase.rpc("match_embeddings", {
+        res = supabase.rpc("hybrid_match_embeddings", {
+            "query_text": query,
             "query_embedding": query_embedding,
-            "match_threshold": 0.25,
-            "match_count": match_count * 2,
+            "match_count": match_count,
             "p_user_id": user_id,
-            "p_source_type": source_type
+            "p_source_type": source_type,
         }).execute()
-        semantic_matches = sem_res.data or []
+        rows = res.data or []
     except Exception as e:
-        logger.warning(f"Semantic match_embeddings error: {e}")
-        semantic_matches = []
+        logger.error(f"hybrid_match_embeddings RPC failed | user={user_id} | error={e}")
+        return []
 
-    # 2. Keyword Search
-    keyword_matches = []
-    try:
-        # Split query into keywords (ignoring short stopwords)
-        keywords = [w.strip() for w in query.split() if len(w.strip()) > 2]
-        if keywords:
-            # Query embeddings content for keywords
-            kw_query = supabase.table("embeddings") \
-                .select("id, content, source_type, file_url, context, created_at") \
-                .eq("user_id", user_id)
-            if source_type:
-                kw_query = kw_query.eq("source_type", source_type)
-            
-            # Use ILIKE filter for primary keyword match
-            primary_term = keywords[0]
-            kw_res = kw_query.ilike("content", f"%{primary_term}%").limit(match_count * 2).execute()
-            keyword_matches = kw_res.data or []
-    except Exception as e:
-        logger.warning(f"Keyword search error: {e}")
-        keyword_matches = []
-
-    # 3. Reciprocal Rank Fusion
-    fused = reciprocal_rank_fusion(semantic_matches, keyword_matches, top_n=match_count)
-    return fused
+    logger.info(
+        f"hybrid_match_embeddings called | user={user_id} | source={source_type or 'all'} "
+        f"| results={len(rows)} | top_doc_ids={[r.get('document_id') for r in rows[:3]]}"
+    )
+    return rows
 
 
 async def rerank_candidates(
@@ -106,9 +56,14 @@ async def rerank_candidates(
     top_k: int = 5
 ) -> List[Dict[str, Any]]:
     """
-    Lightweight re-ranking step using Groq (GROQ_MODEL).
-    Scores candidates 0-10, logs cost & latency to agent_logs,
-    and returns top_k most relevant snippets.
+    Ask the LLM to score each candidate 0-10 for relevance and keep the top_k.
+
+    Inputs:  query, candidates from hybrid_search, user_id (for logging), top_k.
+    Outputs: top_k candidates sorted by rerank_score; on any error, falls back
+             to the RPC order (candidates[:top_k]).
+    Model:   Groq GROQ_MODEL (default openai/gpt-oss-120b).
+    Cost:    ~600-900 input + ~30 output tokens, about $0.0001-0.0002 per call;
+             logged to agent_logs with tokens, cost and latency.
     """
     if not candidates:
         return []

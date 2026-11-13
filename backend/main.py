@@ -4,6 +4,12 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+import logging
+
+# Send INFO logs from our own modules (services.*, routers.*) to the console.
+# uvicorn only configures its own loggers, so without this they are dropped.
+logging.basicConfig(level=logging.INFO, format="%(levelname)s:%(name)s: %(message)s")
+
 # ── Routers ──────────────────────────────────────────────────────────────────
 from routers.auth import router as auth_router
 from routers.chat import router as chat_router

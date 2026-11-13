@@ -1,12 +1,9 @@
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
 from services.supabase_client import supabase
-from services.gemini_service import generate_embedding, generate_response
+from services.gemini_service import generate_response
 from services.hybrid_search import hybrid_search, rerank_candidates
+from services.document_ingestion import ingest_document
 from middleware.auth import get_current_user
-from utils.text_splitter import split_text
-import pdfplumber
-import io
-import os
 import logging
 
 logger = logging.getLogger(__name__)
@@ -38,113 +35,31 @@ async def upload_document(
     user=Depends(get_current_user)
 ):
     """
-    Uploads document following the 2-step pending -> processed/failed flow:
-    1. Records document in 'documents' table with status='pending'
-    2. Runs text extraction, chunking, and embedding generation
-    3. Links embeddings with document_id and updates status to 'processed' or 'failed'
+    HTTP entry point for uploads. The pipeline (pending row -> storage -> text ->
+    chunks linked by document_id -> processed/failed) lives in
+    services/document_ingestion.ingest_document.
     """
     file_bytes = await file.read()
-    size_bytes = len(file_bytes)
-    doc_context = context or type or "Uploaded document"
-    document_id = None
-
-    # Step 1: Insert pending record in documents table
-    doc_insert = supabase.table("documents").insert({
-        "user_id": user.id,
-        "filename": file.filename,
-        "description": doc_context,
-        "size_bytes": size_bytes,
-        "mime_type": file.content_type,
-        "status": "pending"
-    }).execute()
-
-    if not doc_insert.data:
-        raise HTTPException(status_code=500, detail="Failed to create document record in documents table")
-
-    document_id = doc_insert.data[0]["id"]
+    description = context or type or "Uploaded document"
 
     try:
-        # Step 2: Upload to Supabase Storage
-        file_path = f"{user.id}/{int(__import__('time').time())}_{file.filename}"
-        supabase.storage.from_("documents").upload(
-            path=file_path,
-            file=file_bytes,
-            file_options={"content-type": file.content_type}
+        result = ingest_document(
+            user_id=user.id,
+            filename=file.filename,
+            file_bytes=file_bytes,
+            mime_type=file.content_type,
+            description=description,
         )
-
-        supabase_url = os.getenv("SUPABASE_URL")
-        file_url = f"{supabase_url}/storage/v1/object/public/documents/{file_path}"
-
-        # Step 3: Extract text
-        extracted_text = ""
-        if file.content_type == "application/pdf":
-            try:
-                with pdfplumber.open(io.BytesIO(file_bytes)) as pdf:
-                    pages_text = [page.extract_text() or "" for page in pdf.pages]
-                    extracted_text = "\n".join(pages_text).strip()
-            except Exception as pdf_err:
-                raise ValueError(f"Failed to parse PDF content: {pdf_err}")
-        else:
-            try:
-                extracted_text = file_bytes.decode("utf-8", errors="ignore")
-            except Exception:
-                extracted_text = f"File: {file.filename}"
-
-        if not extracted_text:
-            extracted_text = f"File: {file.filename} (No extractable text found)"
-
-        # Step 4: Split into chunks & generate embeddings
-        chunks = split_text(extracted_text, chunk_size=1000, chunk_overlap=200)
-        insert_data = []
-        for i, chunk_text in enumerate(chunks):
-            chunk_content = f"Context: {doc_context}\nChunk {i+1}/{len(chunks)}\nContent:\n{chunk_text}"
-            embedding = generate_embedding(chunk_content)
-            insert_data.append({
-                "user_id": user.id,
-                "document_id": document_id,
-                "content": chunk_content,
-                "embedding": embedding,
-                "source_type": "document",
-                "file_url": file_url,
-                "context": doc_context
-            })
-
-        if insert_data:
-            supabase.table("embeddings").insert(insert_data).execute()
-
-        # Step 5: Mark document as processed
-        if document_id:
-            supabase.table("documents").update({
-                "status": "processed",
-                "file_url": file_url,
-                "size_bytes": size_bytes
-            }).eq("id", document_id).execute()
-
-        return {
-            "message": "Document processed and indexed successfully",
-            "document_id": document_id,
-            "status": "processed",
-            "file_url": file_url,
-            "size_bytes": size_bytes,
-            "size": format_file_size(size_bytes)
-        }
-
+    except ValueError as err:
+        raise HTTPException(status_code=422, detail=f"Document extraction failed: {err}")
     except Exception as err:
-        logger.error(f"Error processing document {file.filename}: {err}", exc_info=True)
-        # Mark document as failed with exact error message
-        if document_id:
-            try:
-                supabase.table("documents").update({
-                    "status": "failed",
-                    "error_message": str(err)
-                }).eq("id", document_id).execute()
-            except Exception as upd_err:
-                logger.error(f"Failed to update document error status: {upd_err}")
+        raise HTTPException(status_code=500, detail=f"Document processing failed: {err}")
 
-        raise HTTPException(
-            status_code=422 if isinstance(err, ValueError) else 500,
-            detail=f"Document extraction/processing failed: {str(err)}"
-        )
+    return {
+        "message": "Document processed and indexed successfully",
+        **result,
+        "size": format_file_size(result["size_bytes"]),
+    }
 
 
 @router.get("/list-documents")
