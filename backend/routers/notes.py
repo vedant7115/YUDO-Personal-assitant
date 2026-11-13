@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from services.supabase_client import supabase
 from services.gemini_service import generate_embedding, process_notes
+from services.notes_service import update_note, delete_note, NoteNotFound
 from middleware.auth import get_current_user
 
 router = APIRouter(prefix="/api/notes", tags=["Notes"])
@@ -9,6 +10,27 @@ router = APIRouter(prefix="/api/notes", tags=["Notes"])
 
 class NoteRequest(BaseModel):
     note: str
+
+
+@router.put("/{note_id}")
+async def edit_note(note_id: str, request: NoteRequest, user=Depends(get_current_user)):
+    """Edit a note's text (re-embedded so search stays accurate)."""
+    if not request.note.strip():
+        raise HTTPException(status_code=400, detail="Note content is required")
+    try:
+        return update_note(user.id, note_id, request.note.strip())
+    except NoteNotFound:
+        raise HTTPException(status_code=404, detail="Note not found")
+
+
+@router.delete("/{note_id}")
+async def remove_note(note_id: str, user=Depends(get_current_user)):
+    """Delete one of the user's notes."""
+    try:
+        delete_note(user.id, note_id)
+    except NoteNotFound:
+        raise HTTPException(status_code=404, detail="Note not found")
+    return {"message": "Note deleted"}
 
 
 @router.post("/add-note")

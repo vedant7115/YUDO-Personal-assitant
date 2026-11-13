@@ -1,181 +1,92 @@
 import { supabase } from './supabase';
 
-// FastAPI backend
-const API_BASE_URL = 'http://localhost:8000/api';
+// Backend base URL. Set VITE_API_URL in production (e.g. https://api.yudo.app/api).
+export const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000/api';
 
-async function getAuthHeader() {
+/** Turn a FastAPI error body ({"detail": "..."}) into a readable message. */
+async function readError(res: Response): Promise<string> {
+  try {
+    const body = await res.json();
+    if (typeof body?.detail === 'string') return body.detail;
+  } catch {
+    /* not JSON */
+  }
+  return `Request failed (${res.status})`;
+}
+
+/** Authenticated request to the YUDO backend; throws Error with a readable message. */
+async function request<T = any>(path: string, init: RequestInit = {}): Promise<T> {
   const { data: { session } } = await supabase.auth.getSession();
-  if (!session?.access_token) throw new Error('Not authenticated');
-  return { Authorization: `Bearer ${session.access_token}` };
-}
+  if (!session?.access_token) throw new Error('You are signed out. Please log in again.');
 
-// ── CHAT ────────────────────────────────────────────────────────────────────
+  const headers: Record<string, string> = { Authorization: `Bearer ${session.access_token}` };
+  if (init.body && !(init.body instanceof FormData)) headers['Content-Type'] = 'application/json';
 
-export async function chatWithAgent(query: string) {
-  const headers = await getAuthHeader();
-  const res = await fetch(`${API_BASE_URL}/agent/chat`, {
-    method: 'POST',
-    headers: { ...headers, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ query })
-  });
-  if (!res.ok) throw new Error(await res.text());
+  const res = await fetch(`${API_BASE_URL}${path}`, { ...init, headers: { ...headers, ...(init.headers as any) } });
+  if (!res.ok) throw new Error(await readError(res));
   return res.json();
 }
 
-// ── NOTES ───────────────────────────────────────────────────────────────────
+const json = (body: unknown) => JSON.stringify(body);
 
-export async function addNote(note: string) {
-  const headers = await getAuthHeader();
-  const res = await fetch(`${API_BASE_URL}/notes/add-note`, {
-    method: 'POST',
-    headers: { ...headers, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ note })
-  });
-  if (!res.ok) throw new Error(await res.text());
-  return res.json();
+// ── Types ───────────────────────────────────────────────────────────────────
+export interface Note { id: string; content: string; date: string }
+export interface DocumentItem {
+  id: string; name: string; description: string; size: string; size_bytes: number;
+  status: 'pending' | 'processed' | 'failed'; error_message?: string | null; date: string; url: string;
+}
+export interface TimelineEvent { id: string; event_title: string; description: string; event_date: string }
+export type GoalStatus = 'pending' | 'in-progress' | 'completed';
+export interface Goal { id: string; goal_title: string; description: string; status: GoalStatus; deadline: string | null; created_at: string }
+export interface JournalEntry { id: string; entry_text: string; mood: string; date: string }
+export interface DashboardStats {
+  documents: number; notes: number; memories: number;
+  goals: { total: number; pending: number; in_progress: number; completed: number };
+  latest_journal: { entry_text: string; date: string; mood: string } | null;
+  recent_timeline: { event_title: string; event_date: string }[];
+}
+export interface ChatSource { id: string; document_id: string | null; source_type: string; content: string; file_url?: string | null; context?: string | null }
+
+// ── Chat ────────────────────────────────────────────────────────────────────
+export const chatWithAgent = (query: string) =>
+  request<{ answer: string; context_used: ChatSource[] }>('/agent/chat', { method: 'POST', body: json({ query }) });
+
+// ── Notes ───────────────────────────────────────────────────────────────────
+export const getNotes = () => request<Note[]>('/notes/list-notes');
+export const addNote = (note: string) => request('/notes/add-note', { method: 'POST', body: json({ note }) });
+export const updateNote = (id: string, note: string) => request(`/notes/${id}`, { method: 'PUT', body: json({ note }) });
+export const deleteNote = (id: string) => request(`/notes/${id}`, { method: 'DELETE' });
+
+// ── Documents ───────────────────────────────────────────────────────────────
+export const getDocuments = () => request<DocumentItem[]>('/documents/list-documents');
+export const deleteDocument = (id: string) => request(`/documents/${id}`, { method: 'DELETE' });
+export function uploadDocument(file: File, context: string, type: string) {
+  const form = new FormData();
+  form.append('file', file);
+  form.append('context', context);
+  form.append('type', type);
+  return request('/documents/upload-document', { method: 'POST', body: form });
 }
 
-export async function getNotes() {
-  const headers = await getAuthHeader();
-  const res = await fetch(`${API_BASE_URL}/notes/list-notes`, { headers });
-  if (!res.ok) throw new Error(await res.text());
-  return res.json();
-}
+// ── Timeline ────────────────────────────────────────────────────────────────
+export const getTimeline = () => request<{ events: TimelineEvent[] }>('/timeline').then((r) => r.events || []);
+export const addTimelineEvent = (event_title: string, description: string, event_date: string) =>
+  request('/timeline', { method: 'POST', body: json({ event_title, description, event_date }) });
+export const deleteTimelineEvent = (id: string) => request(`/timeline/${id}`, { method: 'DELETE' });
 
-export async function queryNotes(query: string) {
-  const headers = await getAuthHeader();
-  const res = await fetch(`${API_BASE_URL}/notes/query-notes?query=${encodeURIComponent(query)}`, { headers });
-  if (!res.ok) throw new Error(await res.text());
-  return res.json();
-}
+// ── Goals ───────────────────────────────────────────────────────────────────
+export const getGoals = () => request<{ goals: Goal[] }>('/goals').then((r) => r.goals || []);
+export const addGoal = (goal_title: string, description: string, deadline: string | null) =>
+  request('/goals', { method: 'POST', body: json({ goal_title, description, deadline }) });
+export const updateGoalStatus = (id: string, status: GoalStatus) =>
+  request(`/goals/${id}`, { method: 'PUT', body: json({ status }) });
+export const deleteGoal = (id: string) => request(`/goals/${id}`, { method: 'DELETE' });
 
-// ── MEMORY ──────────────────────────────────────────────────────────────────
+// ── Journal ─────────────────────────────────────────────────────────────────
+export const getJournal = () => request<{ entries: JournalEntry[] }>('/journal').then((r) => r.entries || []);
+export const addJournalEntry = (entry_text: string, mood: string, entry_date?: string) =>
+  request('/journal', { method: 'POST', body: json({ entry_text, mood, entry_date: entry_date || undefined }) });
+export const deleteJournalEntry = (id: string) => request(`/journal/${id}`, { method: 'DELETE' });
 
-export async function addMemory(memory: string) {
-  const headers = await getAuthHeader();
-  const res = await fetch(`${API_BASE_URL}/memory/add-memory`, {
-    method: 'POST',
-    headers: { ...headers, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ memory })
-  });
-  if (!res.ok) throw new Error(await res.text());
-  return res.json();
-}
-
-export async function queryMemory(query: string) {
-  const headers = await getAuthHeader();
-  const res = await fetch(`${API_BASE_URL}/memory/query-memory?query=${encodeURIComponent(query)}`, { headers });
-  if (!res.ok) throw new Error(await res.text());
-  return res.json();
-}
-
-// ── DOCUMENTS ───────────────────────────────────────────────────────────────
-
-export async function uploadDocument(file: File, context: string, type: string) {
-  const headers = await getAuthHeader();
-  const formData = new FormData();
-  formData.append('file', file);
-  formData.append('context', context);
-  formData.append('type', type);
-  const res = await fetch(`${API_BASE_URL}/documents/upload-document`, {
-    method: 'POST',
-    headers,
-    body: formData
-  });
-  if (!res.ok) throw new Error(await res.text());
-  return res.json();
-}
-
-export async function searchDocument(query: string) {
-  const headers = await getAuthHeader();
-  const res = await fetch(`${API_BASE_URL}/documents/search-document?query=${encodeURIComponent(query)}`, { headers });
-  if (!res.ok) throw new Error(await res.text());
-  return res.json();
-}
-
-export async function getDocuments() {
-  const headers = await getAuthHeader();
-  const res = await fetch(`${API_BASE_URL}/documents/list-documents`, { headers });
-  if (!res.ok) throw new Error(await res.text());
-  return res.json();
-}
-
-// ── TIMELINE ────────────────────────────────────────────────────────────────
-
-export async function getTimeline() {
-  const headers = await getAuthHeader();
-  const res = await fetch(`${API_BASE_URL}/timeline`, { headers });
-  if (!res.ok) throw new Error(await res.text());
-  return res.json();
-}
-
-export async function addTimelineEvent(event_title: string, description: string, event_date: string) {
-  const headers = await getAuthHeader();
-  const res = await fetch(`${API_BASE_URL}/timeline`, {
-    method: 'POST',
-    headers: { ...headers, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ event_title, description, event_date })
-  });
-  if (!res.ok) throw new Error(await res.text());
-  return res.json();
-}
-
-// ── GOALS ───────────────────────────────────────────────────────────────────
-
-export async function getGoals() {
-  const headers = await getAuthHeader();
-  const res = await fetch(`${API_BASE_URL}/goals`, { headers });
-  if (!res.ok) throw new Error(await res.text());
-  return res.json();
-}
-
-export async function addGoal(goal_title: string, description: string, deadline?: string) {
-  const headers = await getAuthHeader();
-  const res = await fetch(`${API_BASE_URL}/goals`, {
-    method: 'POST',
-    headers: { ...headers, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ goal_title, description, deadline })
-  });
-  if (!res.ok) throw new Error(await res.text());
-  return res.json();
-}
-
-export async function updateGoalStatus(id: string, status: string) {
-  const headers = await getAuthHeader();
-  const res = await fetch(`${API_BASE_URL}/goals/${id}`, {
-    method: 'PUT',
-    headers: { ...headers, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ status })
-  });
-  if (!res.ok) throw new Error(await res.text());
-  return res.json();
-}
-
-// ── JOURNAL ─────────────────────────────────────────────────────────────────
-
-export async function getJournal() {
-  const headers = await getAuthHeader();
-  const res = await fetch(`${API_BASE_URL}/journal`, { headers });
-  if (!res.ok) throw new Error(await res.text());
-  return res.json();
-}
-
-export async function addJournalEntry(entry_text: string, mood: string, entry_date?: string) {
-  const headers = await getAuthHeader();
-  const res = await fetch(`${API_BASE_URL}/journal`, {
-    method: 'POST',
-    headers: { ...headers, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ entry_text, mood, entry_date })
-  });
-  if (!res.ok) throw new Error(await res.text());
-  return res.json();
-}
-
-// ── DASHBOARD ───────────────────────────────────────────────────────────────
-
-export async function getDashboardStats() {
-  const headers = await getAuthHeader();
-  const res = await fetch(`${API_BASE_URL}/dashboard/stats`, { headers });
-  if (!res.ok) throw new Error(await res.text());
-  return res.json();
-}
+// ── Dashboard ───────────────────────────────────────────────────────────────
+export const getDashboardStats = () => request<DashboardStats>('/dashboard/stats');

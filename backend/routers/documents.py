@@ -3,6 +3,7 @@ from services.supabase_client import supabase
 from services.gemini_service import generate_response
 from services.hybrid_search import hybrid_search, rerank_candidates
 from services.document_ingestion import ingest_document
+from services.documents_service import delete_document, DocumentNotFound
 from middleware.auth import get_current_user
 import logging
 
@@ -60,6 +61,16 @@ async def upload_document(
         **result,
         "size": format_file_size(result["size_bytes"]),
     }
+
+
+@router.delete("/{document_id}")
+async def remove_document(document_id: str, user=Depends(get_current_user)):
+    """Delete a document, its stored file, and all of its search chunks."""
+    try:
+        delete_document(user.id, document_id)
+    except DocumentNotFound:
+        raise HTTPException(status_code=404, detail="Document not found")
+    return {"message": "Document deleted"}
 
 
 @router.get("/list-documents")

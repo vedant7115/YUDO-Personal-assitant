@@ -1,81 +1,109 @@
-
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { LayoutDashboard, FileText, Bot, PenTool, LogOut, Settings, GitCommit, Target, BookOpen } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import {
+  LayoutDashboard, MessageSquare, FileText, StickyNote, CalendarDays, Target, BookOpen,
+  Settings, LogOut, MoreHorizontal,
+} from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import logo from '../assets/yudo-icon-main.webp';
+
+const NAV = [
+  { name: 'Dashboard', path: '/app/dashboard', icon: LayoutDashboard },
+  { name: 'Ask YUDO', path: '/app/chat', icon: MessageSquare },
+  { name: 'Documents', path: '/app/documents', icon: FileText },
+  { name: 'Notes', path: '/app/notes', icon: StickyNote },
+  { name: 'Timeline', path: '/app/timeline', icon: CalendarDays },
+  { name: 'Goals', path: '/app/goals', icon: Target },
+  { name: 'Journal', path: '/app/journal', icon: BookOpen },
+  { name: 'Settings', path: '/app/settings', icon: Settings },
+];
+
+// Phones show the first four as tabs; the rest live under "More".
+const PRIMARY_MOBILE = NAV.slice(0, 4);
+const MORE_MOBILE = NAV.slice(4);
+
+const linkClass = ({ isActive }: { isActive: boolean }) =>
+  `flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+    isActive ? 'bg-accent/10 text-accent' : 'text-muted hover:bg-surface-2 hover:text-ink'
+  }`;
 
 export function Layout() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const [moreOpen, setMoreOpen] = useState(false);
+
+  useEffect(() => setMoreOpen(false), [location.pathname]);
 
   const handleLogout = async () => {
     await supabase.auth.signOut();
     navigate('/login');
   };
 
-  const navItems = [
-    { name: 'Dashboard', path: '/app/dashboard', icon: <LayoutDashboard size={20} /> },
-    { name: 'AI Chat', path: '/app/chat', icon: <Bot size={20} /> },
-    { name: 'Documents', path: '/app/documents', icon: <FileText size={20} /> },
-    { name: 'Notes', path: '/app/notes', icon: <PenTool size={20} /> },
-    { name: 'Timeline', path: '/app/timeline', icon: <GitCommit size={20} /> },
-    { name: 'Goals', path: '/app/goals', icon: <Target size={20} /> },
-    { name: 'Journal', path: '/app/journal', icon: <BookOpen size={20} /> },
-  ];
+  const moreActive = MORE_MOBILE.some((n) => location.pathname.startsWith(n.path));
 
   return (
-    <div className="flex h-screen overflow-hidden nebula-bg text-on-surface">
-      {/* Sidebar */}
-      <aside className="w-64 glass-panel border-r border-white/10 flex flex-col p-4 z-10 shrink-0 shadow-[4px_0_24px_rgba(0,0,0,0.2)]">
-        <div className="flex items-center gap-3 mb-8 px-2">
-          <div className="h-10 w-10 rounded-lg bg-gradient-to-br from-primary to-primary-container flex items-center justify-center shadow-[0_0_15px_rgba(237,177,255,0.3)]">
-             <Bot size={24} className="text-on-primary" />
-          </div>
-          <span className="font-headline font-bold text-xl tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-primary to-secondary">
-            YUDO
-          </span>
+    <div className="flex h-[100dvh] overflow-hidden bg-bg text-ink">
+      {/* Sidebar: tablet and desktop */}
+      <aside className="hidden w-60 shrink-0 flex-col border-r border-line bg-surface p-3 md:flex">
+        <div className="mb-6 flex items-center gap-2.5 px-2 pt-2">
+          <img src={logo} alt="" className="h-8 w-8 rounded-lg object-cover" />
+          <span className="font-headline text-lg font-bold tracking-tight">YUDO</span>
         </div>
-
-        <nav className="flex-1 space-y-2">
-          {navItems.map((item) => (
-            <NavLink
-              key={item.path}
-              to={item.path}
-              className={({ isActive }) =>
-                `flex items-center gap-3 px-3 py-2.5 rounded-lg font-label text-sm transition-all ${
-                  isActive
-                    ? 'bg-primary/20 text-primary shadow-[0_0_10px_rgba(237,177,255,0.1)] border border-primary/20'
-                    : 'text-on-surface-variant hover:bg-white/5 hover:text-on-surface'
-                }`
-              }
-            >
-              {item.icon}
-              {item.name}
+        <nav className="flex-1 space-y-0.5">
+          {NAV.map(({ name, path, icon: Icon }) => (
+            <NavLink key={path} to={path} className={linkClass}>
+              <Icon size={18} /> {name}
             </NavLink>
           ))}
         </nav>
-
-        <div className="mt-auto space-y-2 pt-4 border-t border-white/10">
-          <button className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg font-label text-sm text-on-surface-variant hover:bg-white/5 hover:text-on-surface transition-all">
-            <Settings size={20} /> Settings
-          </button>
-          <button 
-            onClick={handleLogout}
-            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg font-label text-sm text-error hover:bg-error/10 hover:text-error transition-all"
-          >
-            <LogOut size={20} /> Logout
-          </button>
-        </div>
+        <button onClick={handleLogout} className="mt-2 flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-muted transition-colors hover:bg-surface-2 hover:text-ink">
+          <LogOut size={18} /> Log out
+        </button>
       </aside>
 
-      {/* Main Content Area */}
-      <main className="flex-1 relative overflow-hidden flex flex-col">
-          {/* Subtle background glow for the active page */}
-         <div className="absolute top-0 right-0 w-96 h-96 bg-primary/5 rounded-full blur-[150px] pointer-events-none" />
-         
-         {/* The Outlet renders the current route's component */}
-         <div className="flex-1 overflow-auto p-8 z-10 w-full h-full">
-            <Outlet />
-         </div>
+      {/* Page */}
+      <main className="flex-1 overflow-y-auto">
+        <div className="mx-auto w-full max-w-6xl px-4 pb-28 pt-6 sm:px-6 md:pb-10 md:pt-8 lg:px-10">
+          <Outlet />
+        </div>
       </main>
+
+      {/* Bottom tab bar: phones */}
+      <nav className="pb-safe fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/95 backdrop-blur md:hidden">
+        <div className="grid grid-cols-5 px-2 pt-2">
+          {PRIMARY_MOBILE.map(({ name, path, icon: Icon }) => (
+            <NavLink
+              key={path}
+              to={path}
+              className={({ isActive }) => `flex flex-col items-center gap-1 rounded-lg py-1 text-[11px] font-medium ${isActive ? 'text-accent' : 'text-muted'}`}
+            >
+              <Icon size={20} /> {name === 'Ask YUDO' ? 'Ask' : name}
+            </NavLink>
+          ))}
+          <button
+            onClick={() => setMoreOpen((v) => !v)}
+            className={`flex flex-col items-center gap-1 rounded-lg py-1 text-[11px] font-medium ${moreActive || moreOpen ? 'text-accent' : 'text-muted'}`}
+            aria-expanded={moreOpen}
+          >
+            <MoreHorizontal size={20} /> More
+          </button>
+        </div>
+      </nav>
+
+      {moreOpen && (
+        <div className="fixed inset-0 z-30 bg-black/40 md:hidden" onClick={() => setMoreOpen(false)}>
+          <div className="absolute inset-x-3 bottom-24 rounded-2xl border border-line bg-surface p-2 shadow-pop" onClick={(e) => e.stopPropagation()}>
+            {MORE_MOBILE.map(({ name, path, icon: Icon }) => (
+              <NavLink key={path} to={path} className={linkClass}>
+                <Icon size={18} /> {name}
+              </NavLink>
+            ))}
+            <button onClick={handleLogout} className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-muted hover:bg-surface-2 hover:text-ink">
+              <LogOut size={18} /> Log out
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
