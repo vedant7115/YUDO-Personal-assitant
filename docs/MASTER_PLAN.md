@@ -40,20 +40,23 @@ Branch: `launch-v1` (not pushed, not merged to `main`). Update this table as wor
 | Phase | What | Status |
 |---|---|---|
 | 1–2 | RAG core: upload → chunks linked by `document_id`, hybrid search RPC, re-rank, agent tools, cost logging | ✅ done, verified (`DECISIONS.md` Phase 2) |
-| 3 | Honest UI: design tokens, shared components, responsive layout, fake UI removed, notes edit/delete, document delete, password reset, settings | 🟡 built and committed (`76b72a0`); see "Phase 3 leftovers" |
-| 4 | Brand and design pass (palette, fonts, landing, dashboard) | ⬜ |
-| 5 | Chat that feels like a product: prompts in `prompts/`, history, sources, grounding rules | ⬜ |
+| 3 | Honest UI: design tokens, shared components, responsive layout, fake UI removed, notes edit/delete, document delete, password reset, settings | ✅ built; dark mode and reset email still unchecked |
+| 4 | Brand and design pass (palette, fonts, landing, dashboard) | 🟡 palette, fonts, Today dashboard done; landing rebuild + pricing section left |
+| 5 | Chat that feels like a product: prompts in `prompts/`, history, sources, grounding rules | 🟡 built, grounding verified; history needs migration 0004; streaming left |
 | 6 | Vault guardrails: private files, exact ID lookup, masked reveal | ⬜ |
-| 7 | Daily Meter + retention loop (today view, streaks, reminders) | ⬜ |
+| 7 | Daily Meter + retention loop (today view, streaks, reminders) | 🟡 meter + Today view built, needs migration 0005 to verify; reminders and weekly review left |
 | 8 | Plans, limits and model router (Free / Plus / Pro) | ⬜ |
 | 9 | YUDO MCP server + personal keys | ⬜ |
 | 10 | Payments (Razorpay) | ⏸ deferred by owner (2026-11-14): after launch |
 | 11 | Deploy + launch checklist | ⬜ |
 
-**Phase 3 leftovers (do these first):**
-- [ ] Look at every signed-in page in dark mode and at 390 px wide; fix what breaks.
+**Waiting on the owner:** paste `docs/RUN_THIS_SQL.sql` (migrations 0004 + 0005) into the
+Supabase SQL Editor. Then verify chat history and the Daily Meter end to end.
+
+**Phase 3 leftovers:**
+- [ ] Look at every signed-in page in dark mode; fix what breaks. (Phone width checked on the dashboard.)
 - [ ] Test the password reset email end to end (needs the owner's inbox).
-- [ ] Write the Phase 3 entry in `docs/DECISIONS.md`.
+- [x] Write the Phase 3 entry in `docs/DECISIONS.md`.
 - [ ] Decide what to do with the six untracked `backend/test_*.py` scripts (move real ones to `backend/tests/`, delete the rest; `test_real_request.py` has a hard-coded test password).
 
 **Owner instruction (2026-11-14):** build everything that needs little owner input
@@ -326,7 +329,7 @@ Each phase: write a short plan → owner approves → build → verify → DECIS
   signed URLs that expire (owner flips the bucket to private in Supabase).
 - `services/vault_extract.py`: regex + checksum extraction at upload (Aadhaar 12 digits
   with Verhoeff check, PAN `AAAAA9999A`, more later). No LLM.
-- Migration `0005_vault_fields.sql` (`user_id, document_id, field_type, value_encrypted, last4`, RLS).
+- Migration `0007_vault_fields.sql` (`user_id, document_id, field_type, value_encrypted, last4`, RLS).
   Encrypt with a server key from env (`VAULT_KEY`, Fernet).
 - Agent tool `get_vault_field(field_type)` returns the masked value; UI shows a Reveal
   button that calls a separate endpoint. The LLM never sees or writes the full number.
@@ -335,7 +338,7 @@ Each phase: write a short plan → owner approves → build → verify → DECIS
   old public URL returns 400/404.
 
 ### Phase 7 — Daily Meter and retention
-- Migration `0006_daily_meter.sql`: `meter_plans(user_id, month, tasks jsonb)`,
+- Migration `0005_daily_meter.sql` (written): `meter_plans(user_id, month, tasks jsonb)`,
   `meter_checkins(user_id, day, task_index, done)`, RLS, unique keys.
 - `services/meter_service.py`, `routers/meter.py`, page `DailyMeter.tsx` (SVG line
   chart + grid, no chart library needed), three agent tools.
@@ -346,7 +349,7 @@ Each phase: write a short plan → owner approves → build → verify → DECIS
   rows and the graph; trigger the reminder job by hand and show the email log.
 
 ### Phase 8 — Plans, limits, model router
-- Migration `0007_plans.sql`: `profiles(user_id, plan, plan_until)`; default `free`.
+- Migration `0006_plans.sql`: `profiles(user_id, plan, plan_until)`; default `free`.
 - `services/plans.py`: the limits table from section 6 in one dict. `services/limits.py`:
   count today's chats from `agent_logs`, documents and bytes from `documents`.
   Over the limit → HTTP 402 with a clear message; the UI shows an upgrade card.

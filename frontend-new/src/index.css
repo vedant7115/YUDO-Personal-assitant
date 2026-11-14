@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&family=Inter:wght@400;500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&family=Instrument+Serif:ital@0;1&display=swap');
 
 @tailwind base;
 @tailwind components;
@@ -10,31 +10,33 @@
 */
 @layer base {
   :root {
-    --bg: 248 248 251;
+    --bg: 250 250 247;        /* warm paper */
     --surface: 255 255 255;
-    --surface-2: 241 241 246;
-    --line: 226 226 234;
-    --ink: 22 22 29;
-    --muted: 104 104 120;
-    --accent: 124 58 237;
+    --surface-2: 241 240 235;
+    --line: 228 226 218;
+    --ink: 22 22 26;
+    --muted: 107 106 114;
+    --accent: 91 61 245;      /* iris: primary actions and links */
     --accent-ink: 255 255 255;
-    --success: 22 163 74;
-    --warning: 202 138 4;
-    --danger: 220 38 38;
+    --ember: 232 89 12;       /* the only warm colour: streaks and Daily Meter highs */
+    --success: 21 128 61;
+    --warning: 180 83 9;
+    --danger: 185 28 28;
     color-scheme: light;
   }
 
   .dark {
-    --bg: 11 11 16;
-    --surface: 19 19 26;
-    --surface-2: 27 27 36;
-    --line: 39 39 50;
-    --ink: 236 236 242;
-    --muted: 148 148 164;
-    --accent: 151 107 255;
-    --accent-ink: 255 255 255;
-    --success: 34 197 94;
-    --warning: 234 179 8;
+    --bg: 12 12 15;
+    --surface: 20 20 24;
+    --surface-2: 28 28 34;
+    --line: 38 38 46;
+    --ink: 237 237 240;
+    --muted: 154 153 165;
+    --accent: 139 123 255;
+    --accent-ink: 12 12 15;   /* dark text on the lighter iris keeps contrast high */
+    --ember: 255 138 76;
+    --success: 74 222 128;
+    --warning: 251 191 36;
     --danger: 248 113 113;
     color-scheme: dark;
   }

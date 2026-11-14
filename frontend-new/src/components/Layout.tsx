@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, MessageSquare, FileText, StickyNote, CalendarDays, Target, BookOpen,
-  Settings, LogOut, MoreHorizontal,
+  Settings, LogOut, MoreHorizontal, Activity,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import logo from '../assets/yudo-icon-main.webp';
@@ -10,6 +10,7 @@ import logo from '../assets/yudo-icon-main.webp';
 const NAV = [
   { name: 'Dashboard', path: '/app/dashboard', icon: LayoutDashboard },
   { name: 'Ask YUDO', path: '/app/chat', icon: MessageSquare },
+  { name: 'Daily Meter', path: '/app/meter', icon: Activity },
   { name: 'Documents', path: '/app/documents', icon: FileText },
   { name: 'Notes', path: '/app/notes', icon: StickyNote },
   { name: 'Timeline', path: '/app/timeline', icon: CalendarDays },
@@ -77,7 +78,7 @@ export function Layout() {
               to={path}
               className={({ isActive }) => `flex flex-col items-center gap-1 rounded-lg py-1 text-[11px] font-medium ${isActive ? 'text-accent' : 'text-muted'}`}
             >
-              <Icon size={20} /> {name === 'Ask YUDO' ? 'Ask' : name}
+              <Icon size={20} /> {name === 'Ask YUDO' ? 'Ask' : name === 'Daily Meter' ? 'Meter' : name === 'Dashboard' ? 'Today' : name}
             </NavLink>
           ))}
           <button

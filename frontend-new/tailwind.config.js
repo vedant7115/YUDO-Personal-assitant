@@ -9,9 +9,12 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        headline: ['Manrope', 'system-ui', 'sans-serif'],
-        body: ['Inter', 'system-ui', 'sans-serif'],
-        label: ['Inter', 'system-ui', 'sans-serif'],
+        // Geist for all UI text; Instrument Serif only for big landing headlines and hero numbers.
+        headline: ['Geist', 'system-ui', 'sans-serif'],
+        body: ['Geist', 'system-ui', 'sans-serif'],
+        label: ['Geist', 'system-ui', 'sans-serif'],
+        serif: ['"Instrument Serif"', 'Georgia', 'serif'],
+        mono: ['"Geist Mono"', 'ui-monospace', 'monospace'],
       },
       colors: {
         bg: token('bg'),
@@ -22,6 +25,7 @@ export default {
         muted: token('muted'),
         accent: token('accent'),
         'accent-ink': token('accent-ink'),
+        ember: token('ember'),
         success: token('success'),
         warning: token('warning'),
         danger: token('danger'),

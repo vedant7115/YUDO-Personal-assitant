@@ -16,6 +16,7 @@ import { Timeline } from './pages/Timeline';
 import { Goals } from './pages/Goals';
 import { Journal } from './pages/Journal';
 import { Settings } from './pages/Settings';
+import { DailyMeter } from './pages/DailyMeter';
 import { ToastProvider } from './components/ui/Toast';
 import { supabase } from './lib/supabase';
 
@@ -58,6 +59,7 @@ function App() {
             <Route index element={<Navigate to="dashboard" replace />} />
             <Route path="dashboard" element={<Dashboard />} />
             <Route path="chat" element={<Chat />} />
+            <Route path="meter" element={<DailyMeter />} />
             <Route path="documents" element={<Documents />} />
             <Route path="notes" element={<Notes />} />
             <Route path="timeline" element={<Timeline />} />

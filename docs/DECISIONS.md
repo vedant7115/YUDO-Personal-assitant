@@ -77,3 +77,87 @@ ILIKE on one word. Now chat calls a single Postgres function that runs pgvector 
 similarity and full-text search together and fuses the scores. An LLM re-ranker then
 picks the top five, and its token cost is logged per call. I proved it with a real
 upload and a real chat request, showing the DB rows and the RPC log line."
+
+---
+
+## Phase 3 — Honest UI and design system (2026-11-13/14)
+
+### What
+- One set of colour tokens (CSS variables, light + dark) mapped into Tailwind; shared
+  components in `components/ui/` (Button, Field, Card, Modal, Toast). Every app page rebuilt on them.
+- Sidebar on desktop, bottom tab bar on phones. Settings page (name, theme, password, log out).
+  Forgot/reset password pages through Supabase Auth.
+- Removed everything fake: random note tags, hard-coded "14% storage" and "100% indexed",
+  buttons with no behaviour, the "end-to-end encrypted" claim.
+- Real features added: edit/delete notes (`notes_service.py`), delete a document with its
+  file and chunks (`documents_service.py`).
+- Dashboard API runs its queries in parallel threads (`dashboard_service.py`): 3.3 s to about 0.9 s.
+- One API client (`lib/api.ts`) with `VITE_API_URL`, so the frontend can be deployed.
+
+### Verification
+- Note add, edit, delete and document upload, delete run through the real endpoints with
+  the DB row shown at each step; deleting a missing note returns 404.
+- Screenshots: landing (desktop + phone), login, and every app page in light mode; phone
+  layout of the dashboard with the bottom tab bar.
+- **Not verified:** dark mode on app pages; the reset-password email end to end.
+
+### Trade-offs
+- Tokens as CSS variables cost one indirection but make dark mode and rebranding a
+  one-file change (Phase 4 swapped the whole palette by editing only `index.css`).
+- Parallel threads for the dashboard instead of one SQL function: no migration needed,
+  easy to read; a single RPC would be faster still.
+
+### 60-second interview explanation
+"The first UI was generated and looked it: fifty unused colour tokens, glow on everything,
+and several buttons and stats that did nothing. I replaced it with a small design system:
+a dozen semantic tokens as CSS variables for light and dark, and five shared components.
+Then I rebuilt each page on those and deleted anything without real behaviour behind it,
+because a fake button costs more trust than a missing feature. Where users would expect
+something, I built it properly: editing a note re-embeds the text so search stays right,
+and deleting a document removes the file and, through a cascading foreign key, all its
+search chunks."
+
+---
+
+## Phases 4, 5, 7 (first pass) — Brand, chat, Daily Meter (2026-11-14)
+
+### What
+- **Brand:** warm paper/ink palette with one iris accent and an `ember` colour reserved
+  for streaks; Geist for UI, Geist Mono for numbers, Instrument Serif held for landing headlines.
+- **Chat:** the system prompt lives in `prompts/agent.py` (grounding first: answer only from
+  the user's data, say "not stored" otherwise, show the entries behind any maths, one nudge
+  at most). Tool definitions and execution moved to `services/agent_tools.py`; the turn itself
+  to `services/chat_service.py`; the router is 30 lines. History in `chat_messages`
+  (migration 0004), last 8 exchanges sent to the model. Answers return slim `sources`.
+  Re-rank is skipped when there are 3 or fewer candidates.
+- **Daily Meter:** `meter_plans` + `meter_checkins` (migration 0005), `meter_service.py`
+  (pure stat functions: streak, average, best weekday, most-skipped task), `/api/meter`
+  routes, a page with a hand-drawn SVG line chart and a tasks-by-days grid, and three agent
+  tools (`set_month_tasks`, `log_day`, `get_meter_summary`).
+- **Today view:** the dashboard now shows today's tasks, what's coming up (events + goal
+  deadlines), a one-line capture box and a quiet count row.
+
+### Verification
+- Real `POST /api/agent/chat`, signed in: "How much does Ayush owe me?" returned "200 rupees",
+  citing the two notes used, both returned as sources. "What is my passport number?" returned
+  "I don't have your passport number saved", with no sources.
+- Streak/stat functions checked with sample data; type check and production build pass.
+- **Not verified yet:** chat history and the whole Daily Meter against the database.
+  Migrations 0004 and 0005 have not been run (`docs/RUN_THIS_SQL.sql`). Until then chat
+  works without history and the meter API answers 503 with a clear message.
+
+### Trade-offs
+- A tick is a row; no row means not done. Simple to query and to explain; changing the
+  task list mid-month only supports renaming and trimming from the end.
+- Sources come from the re-rank score (5/10 or more), not from the model saying what it used:
+  cheaper and never hallucinated, but it can show a snippet the answer didn't need.
+- No streaming yet; the reply arrives in one piece.
+
+### 60-second interview explanation
+"The chat prompt's first job is trust: personal questions are answered only from retrieved
+memory or tool results, and if it isn't there the agent says so. For money questions it lists
+the entries it used. I moved the prompt, the tools and the turn logic out of the router into
+their own files so each one fits on a screen. For daily engagement I built Daily Meter: up to
+ten tasks a month, one row per tick, and a few pure functions that turn those rows into a
+streak and a graph. There is no LLM in that path, so the most-used feature costs nothing to
+run, and the agent can still tick tasks through a tool when you tell it what you did."

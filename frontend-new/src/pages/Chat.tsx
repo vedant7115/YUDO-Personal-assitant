@@ -1,33 +1,31 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ArrowUp, FileText, StickyNote } from 'lucide-react';
-import { chatWithAgent, type ChatSource } from '../lib/api';
+import { ArrowUp, FileText, StickyNote, Trash2 } from 'lucide-react';
+import { chatWithAgent, clearChatHistory, getChatHistory, type ChatMessage } from '../lib/api';
+import { RichText } from '../components/RichText';
+import { useToast } from '../components/ui/Toast';
 import logo from '../assets/yudo-icon-main.webp';
 
-interface Message {
-  role: 'user' | 'assistant';
-  content: string;
-  sources?: ChatSource[];
-  error?: boolean;
-}
+type Message = ChatMessage & { error?: boolean };
 
 const SUGGESTIONS = [
   'What documents have I uploaded?',
   'Who owes me money?',
-  'Add "Mock interview" to my timeline for next Friday',
-  'What are my open goals?',
+  'What is due in the next 7 days?',
+  'I did my tasks today. How is my month going?',
 ];
 
-/** Short label for a source chip: the document's context line or the note's first words. */
-function sourceLabel(s: ChatSource) {
-  const text = s.context || s.content.replace(/^Context:.*\n(Chunk.*\n)?(Content:\n)?/, '');
-  return text.length > 40 ? `${text.slice(0, 40)}…` : text;
-}
-
 export function Chat() {
+  const toast = useToast();
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [ready, setReady] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
+
+  // Load saved history once, so the conversation survives a refresh.
+  useEffect(() => {
+    getChatHistory().then(setMessages).catch(() => {}).finally(() => setReady(true));
+  }, []);
 
   useEffect(() => endRef.current?.scrollIntoView({ behavior: 'smooth' }), [messages, loading]);
 
@@ -39,9 +37,7 @@ export function Chat() {
     setLoading(true);
     try {
       const res = await chatWithAgent(query);
-      // Only show sources YUDO judged relevant (top re-ranked hits).
-      const sources = (res.context_used || []).filter((s: any) => s.rerank_score === undefined || s.rerank_score >= 5).slice(0, 3);
-      setMessages((prev) => [...prev, { role: 'assistant', content: res.answer, sources }]);
+      setMessages((prev) => [...prev, { role: 'assistant', content: res.answer, sources: res.sources }]);
     } catch (e: any) {
       setMessages((prev) => [...prev, { role: 'assistant', content: e.message || 'Something went wrong. Please try again.', error: true }]);
     } finally {
@@ -54,15 +50,33 @@ export function Chat() {
     send(input);
   };
 
+  const clear = async () => {
+    try {
+      await clearChatHistory();
+      setMessages([]);
+      toast('Chat cleared');
+    } catch (e: any) {
+      toast(e.message, 'error');
+    }
+  };
+
   return (
     <div className="flex h-[calc(100dvh-9rem)] flex-col md:h-[calc(100dvh-4.5rem)]">
+      {messages.length > 0 && (
+        <div className="mx-auto mb-2 flex w-full max-w-3xl justify-end">
+          <button onClick={clear} className="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted hover:bg-surface-2 hover:text-ink">
+            <Trash2 size={12} /> Clear chat
+          </button>
+        </div>
+      )}
+
       <div className="flex-1 overflow-y-auto">
-        {messages.length === 0 ? (
+        {ready && messages.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center px-2 text-center">
             <img src={logo} alt="" className="mb-4 h-14 w-14 rounded-2xl object-cover" />
-            <h1 className="text-2xl font-bold tracking-tight">Ask YUDO</h1>
+            <h1 className="text-2xl font-semibold tracking-tight">Ask YUDO</h1>
             <p className="mt-1 max-w-md text-sm text-muted">
-              Ask about anything you've stored, or tell YUDO to save a note, goal, journal entry or timeline event.
+              Ask about anything you've saved, or tell YUDO to save a note, goal, deadline or today's tasks.
             </p>
             <div className="mt-6 grid w-full max-w-xl gap-2 sm:grid-cols-2">
               {SUGGESTIONS.map((s) => (
@@ -75,27 +89,27 @@ export function Chat() {
         ) : (
           <div className="mx-auto max-w-3xl space-y-6 py-2">
             {messages.map((m, i) => (
-              <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start gap-3'}`}>
+              <div key={m.id || i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start gap-3'}`}>
                 {m.role === 'assistant' && <img src={logo} alt="" className="mt-1 h-7 w-7 shrink-0 rounded-lg object-cover" />}
-                <div className={`max-w-[85%] ${m.role === 'user' ? '' : 'min-w-0'}`}>
+                <div className="min-w-0 max-w-[85%]">
                   <div
-                    className={`whitespace-pre-wrap rounded-2xl px-4 py-3 text-sm leading-relaxed ${
+                    className={`rounded-2xl px-4 py-3 text-sm leading-relaxed ${
                       m.role === 'user'
-                        ? 'rounded-br-md bg-accent text-accent-ink'
+                        ? 'whitespace-pre-wrap rounded-br-md bg-accent text-accent-ink'
                         : m.error
                           ? 'rounded-bl-md border border-danger/30 bg-danger/5 text-danger'
                           : 'rounded-bl-md border border-line bg-surface text-ink'
                     }`}
                   >
-                    {m.content}
+                    {m.role === 'assistant' && !m.error ? <RichText text={m.content} /> : m.content}
                   </div>
                   {m.sources && m.sources.length > 0 && (
-                    <div className="mt-2 flex flex-wrap gap-1.5">
-                      <span className="text-xs text-muted">Sources:</span>
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs text-muted">From your memory:</span>
                       {m.sources.map((s) => (
-                        <span key={s.id} className="inline-flex items-center gap-1 rounded-md bg-surface-2 px-2 py-0.5 text-xs text-muted" title={s.content}>
+                        <span key={s.id} className="inline-flex items-center gap-1 rounded-md bg-surface-2 px-2 py-0.5 text-xs text-muted">
                           {s.source_type === 'document' ? <FileText size={12} /> : <StickyNote size={12} />}
-                          {sourceLabel(s)}
+                          {s.label}
                         </span>
                       ))}
                     </div>
@@ -137,7 +151,7 @@ export function Chat() {
             <ArrowUp size={18} />
           </button>
         </div>
-        <p className="mt-2 text-center text-xs text-muted">YUDO answers from your stored data and can still make mistakes. Check important details.</p>
+        <p className="mt-2 text-center text-xs text-muted">YUDO answers from your saved data and can still make mistakes. Check important details.</p>
       </form>
     </div>
   );

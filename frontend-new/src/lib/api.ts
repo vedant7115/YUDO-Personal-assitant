@@ -44,12 +44,32 @@ export interface DashboardStats {
   goals: { total: number; pending: number; in_progress: number; completed: number };
   latest_journal: { entry_text: string; date: string; mood: string } | null;
   recent_timeline: { event_title: string; event_date: string }[];
+  upcoming: UpcomingItem[];
 }
-export interface ChatSource { id: string; document_id: string | null; source_type: string; content: string; file_url?: string | null; context?: string | null }
+export interface ChatSource { id: string; document_id: string | null; source_type: string; label: string; file_url?: string | null }
+export interface ChatMessage { id?: string; role: 'user' | 'assistant'; content: string; sources?: ChatSource[] }
+export interface UpcomingItem { title: string; date: string; kind: 'event' | 'goal' }
+export interface MeterStats {
+  streak: number; total_done: number; average_per_day: number;
+  best_weekday: string | null; most_skipped_task: string | null; days_elapsed: number;
+}
+export interface MeterView {
+  month: string; days_in_month: number; today: string; tasks: string[];
+  days: Record<string, number[]>; stats: MeterStats;
+}
 
 // ── Chat ────────────────────────────────────────────────────────────────────
 export const chatWithAgent = (query: string) =>
-  request<{ answer: string; context_used: ChatSource[] }>('/agent/chat', { method: 'POST', body: json({ query }) });
+  request<{ answer: string; sources: ChatSource[] }>('/agent/chat', { method: 'POST', body: json({ query }) });
+export const getChatHistory = () => request<{ messages: ChatMessage[] }>('/agent/history').then((r) => r.messages || []);
+export const clearChatHistory = () => request('/agent/history', { method: 'DELETE' });
+
+// ── Daily Meter ─────────────────────────────────────────────────────────────
+export const getMeter = (month?: string) => request<MeterView>(`/meter${month ? `?month=${month}` : ''}`);
+export const setMeterTasks = (tasks: string[], month?: string) =>
+  request<MeterView>('/meter/tasks', { method: 'PUT', body: json({ tasks, month }) });
+export const setMeterCheckin = (task_index: number, done: boolean, day?: string) =>
+  request<MeterView>('/meter/checkin', { method: 'PUT', body: json({ task_index, done, day }) });
 
 // ── Notes ───────────────────────────────────────────────────────────────────
 export const getNotes = () => request<Note[]>('/notes/list-notes');
