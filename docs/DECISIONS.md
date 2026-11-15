@@ -142,9 +142,28 @@ search chunks."
   citing the two notes used, both returned as sources. "What is my passport number?" returned
   "I don't have your passport number saved", with no sources.
 - Streak/stat functions checked with sample data; type check and production build pass.
-- **Not verified yet:** chat history and the whole Daily Meter against the database.
-  Migrations 0004 and 0005 have not been run (`docs/RUN_THIS_SQL.sql`). Until then chat
-  works without history and the meter API answers 503 with a clear message.
+- **Before the migrations ran:** the meter API answered 503 "Daily Meter isn't set up yet"
+  and the page showed that message; chat worked without history.
+- **After migrations 0004 + 0005 (2026-11-15), real requests, signed in:**
+  - `PUT /api/meter/tasks` with 3 tasks → `meter_plans` row `month 2026-11-01`,
+    `["Gym", "DSA practice", "Read 20 pages"]`; 11 tasks → 400; a task index that
+    doesn't exist → 400.
+  - Ticks through the API, an un-tick, and a tick + un-tick by clicking the dashboard
+    checkbox all changed `meter_checkins` as expected.
+  - Chat "I did gym and DSA practice today" → `log_day` added rows
+    `(2026-11-15, 0)` and `(2026-11-15, 1)`; stats: streak 3, total 5, best day Saturday,
+    most skipped "Read 20 pages".
+  - The follow-up "Which of those did I say I did?" was answered from history;
+    `chat_messages` held the 4 rows; `DELETE /api/agent/history` emptied it.
+- **Two bugs found by this check and fixed:**
+  1. The Chat page was blank once history existed. `useEffect(() => el.scrollIntoView())`
+     returned the Promise that newer browsers return from `scrollIntoView`, and React
+     crashed on clean-up. The effect body now has braces.
+  2. The agent's nudge invented a "resume review deadline on 2026-11-20" that is nowhere
+     in the user's data. The nudge rule now requires the title and date to appear word for
+     word in MEMORY or a tool result. Re-test of three questions: no invented deadline.
+- **Still open:** after logging two of three tasks the agent once added "No pending tasks",
+  which was wrong (one task was unticked). Dark mode and the reset email remain unchecked.
 
 ### Trade-offs
 - A tick is a row; no row means not done. Simple to query and to explain; changing the

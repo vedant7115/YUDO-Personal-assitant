@@ -81,3 +81,9 @@ begin
 end $$;
 
 NOTIFY pgrst, 'reload schema';
+
+-- Check: the Results tab must show tables_created = 3.
+select count(*) as tables_created
+from information_schema.tables
+where table_schema = 'public'
+  and table_name in ('chat_messages', 'meter_plans', 'meter_checkins');

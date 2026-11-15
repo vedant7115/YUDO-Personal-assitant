@@ -27,7 +27,11 @@ export function Chat() {
     getChatHistory().then(setMessages).catch(() => {}).finally(() => setReady(true));
   }, []);
 
-  useEffect(() => endRef.current?.scrollIntoView({ behavior: 'smooth' }), [messages, loading]);
+  // Braces matter: an effect must return nothing (or a clean-up function), and
+  // newer browsers return a Promise from scrollIntoView, which crashed the page.
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages, loading]);
 
   const send = async (text: string) => {
     const query = text.trim();

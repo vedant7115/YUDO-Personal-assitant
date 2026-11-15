@@ -42,16 +42,16 @@ Branch: `launch-v1` (not pushed, not merged to `main`). Update this table as wor
 | 1–2 | RAG core: upload → chunks linked by `document_id`, hybrid search RPC, re-rank, agent tools, cost logging | ✅ done, verified (`DECISIONS.md` Phase 2) |
 | 3 | Honest UI: design tokens, shared components, responsive layout, fake UI removed, notes edit/delete, document delete, password reset, settings | ✅ built; dark mode and reset email still unchecked |
 | 4 | Brand and design pass (palette, fonts, landing, dashboard) | 🟡 palette, fonts, Today dashboard done; landing rebuild + pricing section left |
-| 5 | Chat that feels like a product: prompts in `prompts/`, history, sources, grounding rules | 🟡 built, grounding verified; history needs migration 0004; streaming left |
+| 5 | Chat that feels like a product: prompts in `prompts/`, history, sources, grounding rules | 🟡 grounding, history and Clear chat verified (2026-11-15); streaming left |
 | 6 | Vault guardrails: private files, exact ID lookup, masked reveal | ⬜ |
-| 7 | Daily Meter + retention loop (today view, streaks, reminders) | 🟡 meter + Today view built, needs migration 0005 to verify; reminders and weekly review left |
+| 7 | Daily Meter + retention loop (today view, streaks, reminders) | 🟡 meter + Today view verified end to end (2026-11-15); reminders and weekly review left |
 | 8 | Plans, limits and model router (Free / Plus / Pro) | ⬜ |
 | 9 | YUDO MCP server + personal keys | ⬜ |
 | 10 | Payments (Razorpay) | ⏸ deferred by owner (2026-11-14): after launch |
 | 11 | Deploy + launch checklist | ⬜ |
 
-**Waiting on the owner:** paste `docs/RUN_THIS_SQL.sql` (migrations 0004 + 0005) into the
-Supabase SQL Editor. Then verify chat history and the Daily Meter end to end.
+**Migrations 0004 + 0005 are applied** (owner ran `docs/RUN_THIS_SQL.sql`, 2026-11-15).
+Nothing is waiting on the owner right now.
 
 **Phase 3 leftovers:**
 - [ ] Look at every signed-in page in dark mode; fix what breaks. (Phone width checked on the dashboard.)
