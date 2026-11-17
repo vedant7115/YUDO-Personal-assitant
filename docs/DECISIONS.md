@@ -180,3 +180,67 @@ their own files so each one fits on a screen. For daily engagement I built Daily
 ten tasks a month, one row per tick, and a few pure functions that turn those rows into a
 streak and a graph. There is no LLM in that path, so the most-used feature costs nothing to
 run, and the agent can still tick tasks through a tool when you tell it what you did."
+
+---
+
+## Phase 8 — Plans, limits and model router (2026-11-17)
+
+### What
+- **`services/plans.py`**: Free, Plus (₹149) and Pro (₹399) in one dict: chats per day,
+  documents, storage, Daily Meter tasks, and which YUDO model the plan uses.
+- **`services/limits.py`**: reads the user's plan from `profiles`, counts usage, and raises
+  `LimitReached` when a limit is hit. `main.py` turns that into HTTP 402 with
+  `{code, message, plan, limit}`. Checked on chat, document upload and Daily Meter tasks.
+- **`services/llm_router.py`**: the only file that calls the LLM. `complete(user_id,
+  yudo_model, purpose, messages, ...)` picks the real model from a small table, calls Groq
+  and logs the call. `gemini_service.py` is gone; embeddings moved to `services/embeddings.py`.
+- **Migration 0006**: `profiles(user_id, plan, plan_until, daily_chat_override)` and a
+  `purpose` column on `agent_logs`.
+- **UI**: "Plan and usage" card in Settings, an upgrade card in chat on 402, and the Daily
+  Meter editor uses the plan's task limit.
+- Removed `/notes/query-notes`, `/documents/search-document` and `/memory/query-memory`:
+  unused by the app, they called the LLM without logging and with inline prompts.
+
+### Verification (real database, real Groq calls, 2026-11-17)
+Run through the real routes with FastAPI's TestClient. Only the JWT check was replaced
+by a fixed test user, because the dev ports were held by another project.
+- Free with `daily_chat_override = 2`: chat 1 → 200, chat 2 → 200, chat 3 →
+  **402** `{"code": "chat_limit", "message": "You've used all 2 chats for today. They
+  reset at midnight.", "plan": "free", "limit": 2}`. `/api/plan` showed `chats 2/2`.
+- `profiles.plan = 'plus'`: `/api/plan` → Plus, YUDO Core, `chats 2/50`; the next chat → 200.
+- Free, 6 Daily Meter tasks → 402 `meter_task_limit`. A 200 MB upload → `storage_limit`
+  (service-level check).
+- `agent_logs` shows which model served each call:
+  `rerank openai/gpt-oss-20b 644 in / 169 out $0.000099` on Free,
+  `rerank openai/gpt-oss-120b 488 / 343 $0.000279` on Plus,
+  `chat openai/gpt-oss-120b 1368 / 161 $0.000302`. A chat with one tool round logged
+  rounds 1 and 2 and counted as one chat.
+- The test profile row was deleted afterwards (back to Free, `chats 3/15`).
+- **Not verified:** the Settings card and the upgrade card in a browser (they type-check
+  and build). YUDO Max and the model picker are not built: they need a provider key and pricing.
+
+### Trade-offs
+- **Counting chats from `agent_logs`, not `chat_messages`.** "Clear chat" deletes messages,
+  which would have reset the counter. A log row with `purpose = 'chat'` and `iteration = 1`
+  is written once per chat and users cannot delete it.
+- **No row in `profiles` means Free.** No sign-up trigger to maintain, and a missing table
+  degrades to Free instead of breaking chat. Cost: one extra small query per chat.
+- **Users can read but not write `profiles`.** Only the service role changes a plan, so
+  nobody can upgrade themselves through the public API.
+- **Lite and Core answer with the same model today.** `llama-3.1-8b-instant` is no longer
+  on Groq, and the small model is not trusted with tool calling and grounding. Lite saves
+  money on the re-rank call only (about a third of the Core re-rank cost); the plans differ
+  mainly in limits. The `gpt-oss-20b` price in `cost_tracker.py` is an estimate.
+- **402 without an Upgrade button.** Payments are not live, and a button that does nothing
+  would break the "no fake features" rule.
+
+### 60-second interview explanation
+"Every plan limit lives in one dictionary, and one module checks them. When a user chats,
+the service first asks: which plan is this user on, and how many chats have they had today?
+The count comes from our own cost log, one row per chat, so clearing the chat history
+can't reset it. Over the limit, the service raises an exception that a single handler turns
+into HTTP 402, and the frontend shows an upgrade card instead of an error. All model calls
+go through one router function. Users see our names, YUDO Lite and YUDO Core; the router
+maps a name and a purpose, like 'rerank' or 'chat', to a real provider model and logs
+tokens, cost and latency. So swapping a model, or adding a premium one, is a one-line
+change, and I can show from the log exactly which model served each call and what it cost."

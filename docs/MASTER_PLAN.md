@@ -45,16 +45,14 @@ Branch: `launch-v1` (not pushed, not merged to `main`). Update this table as wor
 | 5 | Chat that feels like a product: prompts in `prompts/`, history, sources, grounding rules | 🟡 grounding, history and Clear chat verified (2026-11-15); streaming left |
 | 6 | Vault guardrails: private files, exact ID lookup, masked reveal | ⬜ |
 | 7 | Daily Meter + retention loop (today view, streaks, reminders) | 🟡 meter + Today view verified end to end (2026-11-15); reminders and weekly review left |
-| 8 | Plans, limits and model router (Free / Plus / Pro) | 🟡 built (2026-11-17), checked at the service layer; needs migration 0006, then the HTTP 402 + upgrade card check. YUDO Max and the model picker wait for a provider key and pricing |
+| 8 | Plans, limits and model router (Free / Plus / Pro) | 🟡 limits, 402 and model router verified (2026-11-17); Settings card and upgrade card not yet seen in a browser. YUDO Max and the model picker wait for a provider key and pricing |
 | 9 | YUDO MCP server + personal keys | ⬜ |
 | 10 | Payments (Razorpay) | ⏸ deferred by owner (2026-11-14): after launch |
 | 11 | Deploy + launch checklist | ⬜ |
 
 **Migrations 0004 + 0005 are applied** (owner ran `docs/RUN_THIS_SQL.sql`, 2026-11-15).
 
-**Waiting on the owner:** paste `docs/RUN_THIS_SQL.sql` (now migration 0006) into the
-Supabase SQL Editor. Until then chat works but LLM calls are **not logged** to `agent_logs`
-and limits are not enforced.
+**Migration 0006 is applied** (2026-11-17). Nothing is waiting on the owner right now.
 
 **Phase 3 leftovers:**
 - [ ] Look at every signed-in page in dark mode; fix what breaks. (Phone width checked on the dashboard.)
