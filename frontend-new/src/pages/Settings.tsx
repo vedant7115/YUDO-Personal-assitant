@@ -2,8 +2,9 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { LogOut, Monitor, Moon, Sun } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import { getPlan, type PlanSummary } from '../lib/api';
 import { getSavedTheme, saveTheme, type Theme } from '../lib/theme';
-import { Card, PageHeader } from '../components/ui/Card';
+import { Badge, Card, PageHeader } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { Field, Input } from '../components/ui/Field';
 import { useToast } from '../components/ui/Toast';
@@ -14,6 +15,22 @@ const THEMES: { value: Theme; label: string; icon: typeof Sun }[] = [
   { value: 'system', label: 'System', icon: Monitor },
 ];
 
+/** One "used / limit" row with a thin progress bar. */
+function UsageRow({ label, used, limit, unit = '' }: { label: string; used: number; limit: number; unit?: string }) {
+  const percent = limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 0;
+  return (
+    <div>
+      <div className="mb-1 flex justify-between text-sm">
+        <span className="text-muted">{label}</span>
+        <span className="font-mono text-ink">{used.toLocaleString()} / {limit.toLocaleString()}{unit}</span>
+      </div>
+      <div className="h-1.5 overflow-hidden rounded-full bg-surface-2" role="progressbar" aria-label={label} aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
+        <div className={`h-full rounded-full ${percent >= 100 ? 'bg-danger' : 'bg-accent'}`} style={{ width: `${percent}%` }} />
+      </div>
+    </div>
+  );
+}
+
 export function Settings() {
   const toast = useToast();
   const navigate = useNavigate();
@@ -23,6 +40,7 @@ export function Settings() {
   const [password, setPassword] = useState('');
   const [savingPw, setSavingPw] = useState(false);
   const [theme, setTheme] = useState<Theme>(getSavedTheme());
+  const [plan, setPlan] = useState<PlanSummary | null>(null);
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => {
@@ -30,6 +48,7 @@ export function Settings() {
       const meta = data.user?.user_metadata || {};
       setName(String(meta.full_name || meta.name || ''));
     });
+    getPlan().then(setPlan).catch(() => {});
   }, []);
 
   const onSaveName = async (e: FormEvent) => {
@@ -72,6 +91,29 @@ export function Settings() {
             <Button type="submit" loading={savingName} disabled={!name.trim()}>Save name</Button>
           </form>
         </Card>
+
+        {plan && (
+          <Card className="p-5">
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="text-base font-semibold">Plan and usage</h2>
+              <Badge tone="accent">{plan.plan.name}</Badge>
+            </div>
+            <p className="mb-4 text-sm text-muted">
+              Your answers come from <span className="text-ink">{plan.plan.model_name}</span>. Chats reset every day at midnight.
+            </p>
+            <div className="space-y-4">
+              <UsageRow label="Chats today" used={plan.usage.chats_today} limit={plan.plan.chats_per_day} />
+              <UsageRow label="Documents" used={plan.usage.documents} limit={plan.plan.max_documents} />
+              <UsageRow label="Storage" used={Math.round(plan.usage.storage_bytes / 1048576)} limit={plan.plan.max_storage_mb} unit=" MB" />
+            </div>
+            {plan.next_plan && (
+              <p className="mt-4 border-t border-line pt-4 text-sm text-muted">
+                {plan.next_plan.name} (₹{plan.next_plan.price_inr}/month): {plan.next_plan.chats_per_day} chats a day,{' '}
+                {plan.next_plan.max_documents.toLocaleString()} documents, {plan.next_plan.meter_tasks} daily tasks. Paid plans are coming soon.
+              </p>
+            )}
+          </Card>
+        )}
 
         <Card className="p-5">
           <h2 className="mb-4 text-base font-semibold">Appearance</h2>

@@ -8,7 +8,8 @@ so the model can only ever read or write the signed-in user's rows.
 from datetime import date
 
 from services import meter_service
-from services.gemini_service import generate_embedding
+from services import limits
+from services.embeddings import generate_embedding
 from services.supabase_client import supabase
 
 
@@ -118,6 +119,7 @@ def execute_tool(name: str, args: dict, user_id: str) -> dict:
         return {"entries": _rows("journal", user_id, "date", "entry_text, mood, date")}
 
     if name == "set_month_tasks":
+        limits.check_meter_tasks(user_id, len(args.get("tasks", [])))  # plan limit on task count
         return {"status": "saved", "tasks": meter_service.set_tasks(user_id, None, args.get("tasks", []))}
 
     if name == "log_day":

@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from middleware.auth import get_current_user
-from services import meter_service
+from services import limits, meter_service
 from services.meter_service import MeterError
 
 router = APIRouter(prefix="/api/meter", tags=["Daily Meter"])
@@ -44,6 +44,7 @@ def get_meter(month: str | None = None, user=Depends(get_current_user)):
 def put_tasks(request: TasksRequest, user=Depends(get_current_user)):
     """Replace the month's task list (max 10)."""
     def action():
+        limits.check_meter_tasks(user.id, len([t for t in request.tasks if t.strip()]))
         meter_service.set_tasks(user.id, request.month, request.tasks)
         return meter_service.get_month_view(user.id, request.month)
     return _run(action)

@@ -1,4 +1,5 @@
 from fastapi import FastAPI
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
 
@@ -22,6 +23,8 @@ from routers.journal import router as journal_router
 from routers.dashboard import router as dashboard_router
 from routers.usage import router as usage_router
 from routers.meter import router as meter_router
+from routers.plan import router as plan_router
+from services.limits import LimitReached
 
 # ── App ───────────────────────────────────────────────────────────────────────
 app = FastAPI(
@@ -51,6 +54,16 @@ app.include_router(journal_router)
 app.include_router(dashboard_router)
 app.include_router(usage_router)
 app.include_router(meter_router)
+app.include_router(plan_router)
+
+
+# ── Plan limits ───────────────────────────────────────────────────────────────
+@app.exception_handler(LimitReached)
+async def limit_reached_handler(request, exc: LimitReached):
+    """A plan limit was hit: answer 402 so the UI can show its upgrade card."""
+    return JSONResponse(status_code=402, content={
+        "detail": {"code": exc.code, "message": exc.message, "plan": exc.plan, "limit": exc.limit}
+    })
 
 
 def get_git_commit_hash() -> str:
@@ -65,10 +78,10 @@ def get_git_commit_hash() -> str:
 @app.on_event("startup")
 async def startup_event():
     import logging
-    from services.gemini_service import GROQ_MODEL
+    from services.llm_router import CHAT_MODEL, SMALL_MODEL
     commit_hash = get_git_commit_hash()
     logging.getLogger("uvicorn.info").info(
-        f"🚀 YUDO Backend booted | Commit: {commit_hash} | GROQ_MODEL: {GROQ_MODEL}"
+        f"🚀 YUDO Backend booted | Commit: {commit_hash} | chat model: {CHAT_MODEL} | small model: {SMALL_MODEL}"
     )
 
 

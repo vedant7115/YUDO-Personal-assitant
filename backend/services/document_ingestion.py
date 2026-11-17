@@ -16,7 +16,7 @@ import logging
 import pdfplumber
 
 from services.supabase_client import supabase
-from services.gemini_service import generate_embedding
+from services.embeddings import generate_embedding
 from utils.text_splitter import split_text
 
 logger = logging.getLogger(__name__)

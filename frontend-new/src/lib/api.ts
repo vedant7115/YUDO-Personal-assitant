@@ -3,15 +3,27 @@ import { supabase } from './supabase';
 // Backend base URL. Set VITE_API_URL in production (e.g. https://api.yudo.app/api).
 export const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000/api';
 
-/** Turn a FastAPI error body ({"detail": "..."}) into a readable message. */
-async function readError(res: Response): Promise<string> {
+/** Thrown when the backend answers 402: a plan limit was reached. */
+export class LimitError extends Error {
+  code: string;
+  plan: string;
+  constructor(detail: { code: string; message: string; plan: string }) {
+    super(detail.message);
+    this.code = detail.code;
+    this.plan = detail.plan;
+  }
+}
+
+/** Turn a FastAPI error body ({"detail": ...}) into an Error with a readable message. */
+async function toError(res: Response): Promise<Error> {
   try {
     const body = await res.json();
-    if (typeof body?.detail === 'string') return body.detail;
+    if (res.status === 402 && body?.detail?.message) return new LimitError(body.detail);
+    if (typeof body?.detail === 'string') return new Error(body.detail);
   } catch {
     /* not JSON */
   }
-  return `Request failed (${res.status})`;
+  return new Error(`Request failed (${res.status})`);
 }
 
 /** Authenticated request to the YUDO backend; throws Error with a readable message. */
@@ -23,7 +35,7 @@ async function request<T = any>(path: string, init: RequestInit = {}): Promise<T
   if (init.body && !(init.body instanceof FormData)) headers['Content-Type'] = 'application/json';
 
   const res = await fetch(`${API_BASE_URL}${path}`, { ...init, headers: { ...headers, ...(init.headers as any) } });
-  if (!res.ok) throw new Error(await readError(res));
+  if (!res.ok) throw await toError(res);
   return res.json();
 }
 
@@ -57,6 +69,19 @@ export interface MeterView {
   month: string; days_in_month: number; today: string; tasks: string[];
   days: Record<string, number[]>; stats: MeterStats;
 }
+
+export interface PlanInfo {
+  id: 'free' | 'plus' | 'pro'; name: string; price_inr: number; chats_per_day: number;
+  max_documents: number; max_storage_mb: number; meter_tasks: number; model_name: string;
+}
+export interface PlanSummary {
+  plan: PlanInfo; plan_until: string | null;
+  usage: { chats_today: number; documents: number; storage_bytes: number };
+  next_plan: PlanInfo | null;
+}
+
+// ── Plan and usage ──────────────────────────────────────────────────────────
+export const getPlan = () => request<PlanSummary>('/plan');
 
 // ── Chat ────────────────────────────────────────────────────────────────────
 export const chatWithAgent = (query: string) =>

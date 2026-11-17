@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowUp, FileText, StickyNote, Trash2 } from 'lucide-react';
-import { chatWithAgent, clearChatHistory, getChatHistory, type ChatMessage } from '../lib/api';
+import { chatWithAgent, clearChatHistory, getChatHistory, LimitError, type ChatMessage } from '../lib/api';
+import { UpgradeCard } from '../components/UpgradeCard';
 import { RichText } from '../components/RichText';
 import { useToast } from '../components/ui/Toast';
 import logo from '../assets/yudo-icon-main.webp';
 
-type Message = ChatMessage & { error?: boolean };
+// `limit` marks a reply that is really "you hit your plan's limit": shown as an upgrade card.
+type Message = ChatMessage & { error?: boolean; limit?: boolean };
 
 const SUGGESTIONS = [
   'What documents have I uploaded?',
@@ -43,7 +45,8 @@ export function Chat() {
       const res = await chatWithAgent(query);
       setMessages((prev) => [...prev, { role: 'assistant', content: res.answer, sources: res.sources }]);
     } catch (e: any) {
-      setMessages((prev) => [...prev, { role: 'assistant', content: e.message || 'Something went wrong. Please try again.', error: true }]);
+      const limit = e instanceof LimitError;
+      setMessages((prev) => [...prev, { role: 'assistant', content: e.message || 'Something went wrong. Please try again.', error: !limit, limit }]);
     } finally {
       setLoading(false);
     }
@@ -96,6 +99,7 @@ export function Chat() {
               <div key={m.id || i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start gap-3'}`}>
                 {m.role === 'assistant' && <img src={logo} alt="" className="mt-1 h-7 w-7 shrink-0 rounded-lg object-cover" />}
                 <div className="min-w-0 max-w-[85%]">
+                  {m.limit ? <UpgradeCard message={m.content} /> : (
                   <div
                     className={`rounded-2xl px-4 py-3 text-sm leading-relaxed ${
                       m.role === 'user'
@@ -107,6 +111,7 @@ export function Chat() {
                   >
                     {m.role === 'assistant' && !m.error ? <RichText text={m.content} /> : m.content}
                   </div>
+                  )}
                   {m.sources && m.sources.length > 0 && (
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
                       <span className="text-xs text-muted">From your memory:</span>

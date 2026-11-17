@@ -1,10 +1,9 @@
 import json
-import time
 import logging
 from typing import List, Dict, Any, Optional
 from services.supabase_client import supabase
-from services.gemini_service import generate_embedding, groq_client, GROQ_MODEL
-from services.cost_tracker import log_agent_call
+from services.embeddings import generate_embedding
+from services import llm_router
 from prompts.rerank import RERANK_SYSTEM_PROMPT, build_rerank_user_prompt
 
 logger = logging.getLogger(__name__)
@@ -49,103 +48,55 @@ async def hybrid_search(
     return rows
 
 
+def _parse_scores(raw: str) -> list:
+    """Pull the scores list out of the model's JSON reply (it may be wrapped in ``` fences)."""
+    text = (raw or "{}").strip()
+    if "```" in text:
+        text = text.split("```")[1].removeprefix("json").strip()
+    return json.loads(text).get("scores", [])
+
+
 async def rerank_candidates(
     query: str,
     candidates: List[Dict[str, Any]],
     user_id: str,
-    top_k: int = 5
+    top_k: int = 5,
+    yudo_model: str = "lite",
 ) -> List[Dict[str, Any]]:
     """
     Ask the LLM to score each candidate 0-10 for relevance and keep the top_k.
 
-    Inputs:  query, candidates from hybrid_search, user_id (for logging), top_k.
+    Inputs:  query, candidates from hybrid_search, user_id (for logging), top_k,
+             yudo_model ("lite" | "core": decides which real model scores).
     Outputs: top_k candidates sorted by rerank_score; on any error, falls back
-             to the RPC order (candidates[:top_k]).
-    Model:   Groq GROQ_MODEL (default openai/gpt-oss-120b).
-    Cost:    ~600-900 input + ~30 output tokens, about $0.0001-0.0002 per call;
+             to the search order (candidates[:top_k]).
+    Model:   via llm_router, purpose "rerank": openai/gpt-oss-20b on Lite,
+             openai/gpt-oss-120b on Core.
+    Cost:    ~600-900 input + ~150 output tokens, about $0.0001 per call;
              logged to agent_logs with tokens, cost and latency.
     """
-    if not candidates:
-        return []
-
-    # If only 1 candidate, no need for full LLM re-ranking
     if len(candidates) <= 1:
         return candidates
 
-    snippets_prompt = "\n".join(
-        f"[{i+1}] {c.get('content', '')[:300]}" for i, c in enumerate(candidates)
-    )
-
-    system_prompt = (
-        "You are an AI relevance re-ranker. Given a user query and candidate document snippets, "
-        "score the relevance of each snippet to answering the query on a scale of 0 to 10 (10 = directly answers, 0 = irrelevant). "
-        "Respond ONLY with a JSON object in this format: {\"scores\": [score_1, score_2, ...]}"
-    )
-
-    prompt = f"Query: {query}\n\nCandidate Snippets:\n{snippets_prompt}"
-
-    start_time = time.time()
+    messages = [
+        {"role": "system", "content": RERANK_SYSTEM_PROMPT},
+        {"role": "user", "content": build_rerank_user_prompt(query, [c.get("content", "") for c in candidates])},
+    ]
     try:
-        response = groq_client.chat.completions.create(
-            model=GROQ_MODEL,
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": prompt}
-            ],
-            temperature=0.0
+        reply = await llm_router.complete(
+            user_id=user_id, yudo_model=yudo_model, purpose="rerank", messages=messages,
+            turn=f"Re-rank for: {query[:60]}", temperature=0.0,
         )
-        latency_ms = int((time.time() - start_time) * 1000)
-
-        usage = getattr(response, "usage", None)
-        in_tokens = getattr(usage, "prompt_tokens", 0) if usage else 0
-        out_tokens = getattr(usage, "completion_tokens", 0) if usage else 0
-
-        # Parse scores
-        raw_content = response.choices[0].message.content or "{}"
-        clean_content = raw_content.strip()
-        if "```json" in clean_content:
-            clean_content = clean_content.split("```json")[1].split("```")[0].strip()
-        elif "```" in clean_content:
-            clean_content = clean_content.split("```")[1].split("```")[0].strip()
-
-        parsed = json.loads(clean_content)
-        scores = parsed.get("scores", [])
-
-        # Log re-rank step to agent_logs
-        await log_agent_call(
-            user_id=user_id,
-            conversation_turn=f"Re-rank for: {query[:60]}",
-            iteration=1,
-            model=GROQ_MODEL,
-            latency_ms=latency_ms,
-            status="success",
-            tools_called=[{"name": "rerank", "arguments": {"candidates_count": len(candidates), "top_k": top_k}}],
-            input_tokens=in_tokens,
-            output_tokens=out_tokens
-        )
-
-        # Attach scores to candidates and sort
-        scored_candidates = []
-        for idx, cand in enumerate(candidates):
-            score = float(scores[idx]) if idx < len(scores) else 0.0
-            cand_copy = dict(cand)
-            cand_copy["rerank_score"] = score
-            scored_candidates.append(cand_copy)
-
-        scored_candidates.sort(key=lambda x: x.get("rerank_score", 0.0), reverse=True)
-        return scored_candidates[:top_k]
-
+        scores = _parse_scores(reply.content)
     except Exception as e:
-        latency_ms = int((time.time() - start_time) * 1000)
-        logger.warning(f"Re-ranking failed, falling back to RRF order: {e}")
-        # Log failure to agent_logs
-        await log_agent_call(
-            user_id=user_id,
-            conversation_turn=f"Re-rank for: {query[:60]}",
-            iteration=1,
-            model=GROQ_MODEL,
-            latency_ms=latency_ms,
-            status="error",
-            error_message=str(e)
-        )
+        logger.warning(f"Re-ranking failed, keeping the search order: {e}")
         return candidates[:top_k]
+
+    scored = []
+    for index, candidate in enumerate(candidates):
+        score = float(scores[index]) if index < len(scores) else 0.0
+        scored.append({**candidate, "rerank_score": score})
+    scored.sort(key=lambda c: c["rerank_score"], reverse=True)
+    return scored[:top_k]
+
+

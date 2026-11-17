@@ -3,7 +3,7 @@ Notes live in the embeddings table with source_type='note'.
 Every function here is scoped to user_id, so a user can only touch their own notes.
 """
 from services.supabase_client import supabase
-from services.gemini_service import generate_embedding
+from services.embeddings import generate_embedding
 
 
 class NoteNotFound(Exception):

@@ -1,6 +1,7 @@
 """
 One chat turn, start to finish:
 
+  0. check      stop here (HTTP 402) if today's chats are used up
   1. retrieve   hybrid search over the user's memory (+ LLM re-rank when it helps)
   2. remember   load the last few turns so follow-up questions make sense
   3. answer     run the agent loop: the model may call tools, we run them, repeat
@@ -10,14 +11,13 @@ The router (routers/chat.py) only passes the request in and the result out.
 """
 import json
 import logging
-import time
 from datetime import date
 
 from prompts.agent import build_agent_system_prompt
 from services.agent_tools import TOOLS, execute_tool
-from services.cost_tracker import log_agent_call
-from services.gemini_service import GROQ_MODEL, groq_client
+from services import limits, llm_router
 from services.hybrid_search import hybrid_search, rerank_candidates
+from services.plans import get_plan
 from services.supabase_client import supabase
 
 logger = logging.getLogger(__name__)
@@ -59,17 +59,18 @@ def clear_history(user_id: str) -> None:
 
 # ── Retrieval ────────────────────────────────────────────────────────────────
 
-async def retrieve_memory(query: str, user_id: str) -> list[dict]:
+async def retrieve_memory(query: str, user_id: str, yudo_model: str) -> list[dict]:
     """
     Find the memory snippets most relevant to the question.
 
-    Model: FastEmbed (local) for the search; Groq GROQ_MODEL for re-ranking.
-    Cost:  $0 when re-rank is skipped (3 or fewer candidates), else ~$0.0002.
+    Model: FastEmbed (local) for the search; re-ranking goes through llm_router
+           (openai/gpt-oss-20b on Lite, openai/gpt-oss-120b on Core).
+    Cost:  $0 when re-rank is skipped (3 or fewer candidates), else ~$0.0001.
     """
     candidates = await hybrid_search(query=query, user_id=user_id, match_count=8)
     if len(candidates) < RERANK_MIN_CANDIDATES:
         return candidates
-    return await rerank_candidates(query=query, candidates=candidates, user_id=user_id, top_k=5)
+    return await rerank_candidates(query=query, candidates=candidates, user_id=user_id, top_k=5, yudo_model=yudo_model)
 
 
 def _is_strong(snippet: dict) -> bool:
@@ -107,38 +108,28 @@ def _parse_args(raw: str) -> dict:
         return {}
 
 
-async def run_agent(messages: list[dict], user_id: str, query: str) -> str:
+async def run_agent(messages: list[dict], user_id: str, query: str, yudo_model: str) -> str:
     """
     Ask the model; while it asks for tools, run them and ask again.
 
-    Inputs:  messages (system + history + question), user_id, the raw question (for logs).
+    Inputs:  messages (system + history + question), user_id, the raw question
+             (for logs), yudo_model ("lite" | "core").
     Outputs: the final answer text.
-    Model:   Groq GROQ_MODEL (default openai/gpt-oss-120b).
+    Model:   via llm_router, purpose "chat" (Groq GROQ_MODEL, default openai/gpt-oss-120b).
     Cost:    ~1,500-2,500 input + ~150 output tokens per round, about $0.0003-0.0005;
-             every round is logged to agent_logs.
+             every round is logged to agent_logs by the router.
     """
     for round_no in range(1, MAX_TOOL_ROUNDS + 1):
-        started = time.time()
         try:
-            response = groq_client.chat.completions.create(
-                model=GROQ_MODEL, messages=messages, tools=TOOLS, tool_choice="auto"
+            reply = await llm_router.complete(
+                user_id=user_id, yudo_model=yudo_model, purpose="chat", messages=messages,
+                turn=query, iteration=round_no, tools=TOOLS,
             )
         except Exception as err:
-            await log_agent_call(user_id=user_id, conversation_turn=query, iteration=round_no, model=GROQ_MODEL,
-                                 latency_ms=int((time.time() - started) * 1000), status="error", error_message=str(err))
-            logger.warning(f"Groq error on round {round_no}: {err}")
+            logger.warning(f"LLM error on round {round_no}: {err}")
             return FALLBACK_ERROR
 
-        reply = response.choices[0].message
         calls = reply.tool_calls or []
-        usage = getattr(response, "usage", None)
-        await log_agent_call(
-            user_id=user_id, conversation_turn=query, iteration=round_no, model=GROQ_MODEL,
-            latency_ms=int((time.time() - started) * 1000), status="success",
-            tools_called=[{"name": c.function.name, "arguments": _parse_args(c.function.arguments)} for c in calls],
-            input_tokens=getattr(usage, "prompt_tokens", 0), output_tokens=getattr(usage, "completion_tokens", 0),
-        )
-
         if not calls:
             return reply.content or "Done."
 
@@ -169,8 +160,14 @@ def _first_name(user) -> str:
 
 
 async def answer(user, query: str) -> dict:
-    """Run one full chat turn for the signed-in user and return {answer, sources}."""
-    snippets = await retrieve_memory(query, user.id)
+    """
+    Run one full chat turn for the signed-in user and return {answer, sources}.
+    Raises limits.LimitReached (shown as HTTP 402) when today's chats are used up.
+    """
+    profile = limits.check_chat(user.id)
+    yudo_model = get_plan(profile["plan"])["model"]
+
+    snippets = await retrieve_memory(query, user.id, yudo_model)
     history = load_history(user.id)
 
     system = build_agent_system_prompt(_first_name(user), date.today().strftime("%A, %d %B %Y"), _memory_text(snippets))
@@ -178,7 +175,7 @@ async def answer(user, query: str) -> dict:
     messages += [{"role": m["role"], "content": m["content"]} for m in history]
     messages.append({"role": "user", "content": query})
 
-    reply = await run_agent(messages, user.id, query)
+    reply = await run_agent(messages, user.id, query, yudo_model)
     sources = [] if reply == FALLBACK_ERROR else to_sources(snippets)
 
     save_message(user.id, "user", query)

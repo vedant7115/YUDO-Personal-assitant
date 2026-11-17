@@ -45,13 +45,16 @@ Branch: `launch-v1` (not pushed, not merged to `main`). Update this table as wor
 | 5 | Chat that feels like a product: prompts in `prompts/`, history, sources, grounding rules | 🟡 grounding, history and Clear chat verified (2026-11-15); streaming left |
 | 6 | Vault guardrails: private files, exact ID lookup, masked reveal | ⬜ |
 | 7 | Daily Meter + retention loop (today view, streaks, reminders) | 🟡 meter + Today view verified end to end (2026-11-15); reminders and weekly review left |
-| 8 | Plans, limits and model router (Free / Plus / Pro) | ⬜ |
+| 8 | Plans, limits and model router (Free / Plus / Pro) | 🟡 built (2026-11-17), checked at the service layer; needs migration 0006, then the HTTP 402 + upgrade card check. YUDO Max and the model picker wait for a provider key and pricing |
 | 9 | YUDO MCP server + personal keys | ⬜ |
 | 10 | Payments (Razorpay) | ⏸ deferred by owner (2026-11-14): after launch |
 | 11 | Deploy + launch checklist | ⬜ |
 
 **Migrations 0004 + 0005 are applied** (owner ran `docs/RUN_THIS_SQL.sql`, 2026-11-15).
-Nothing is waiting on the owner right now.
+
+**Waiting on the owner:** paste `docs/RUN_THIS_SQL.sql` (now migration 0006) into the
+Supabase SQL Editor. Until then chat works but LLM calls are **not logged** to `agent_logs`
+and limits are not enforced.
 
 **Phase 3 leftovers:**
 - [ ] Look at every signed-in page in dark mode; fix what breaks. (Phone width checked on the dashboard.)
@@ -84,7 +87,10 @@ backend/
     notes_service.py         edit / delete notes
     dashboard_service.py     dashboard numbers, parallel queries
     hybrid_search.py         hybrid_match_embeddings RPC + LLM re-rank
-    gemini_service.py        MISNAMED: holds FastEmbed embeddings + Groq client
+    embeddings.py            FastEmbed embeddings (local, $0)
+    llm_router.py            the one place that calls the LLM; YUDO Lite/Core -> real models
+    plans.py                 the three plans and their limits (single source of truth)
+    limits.py                usage counts and limit checks (raise LimitReached -> HTTP 402)
     cost_tracker.py          price table + agent_logs insert
   prompts/rerank.py          the only prompt moved out so far
   migrations/0001..0003      numbered SQL, run by hand in Supabase SQL Editor
@@ -105,7 +111,6 @@ Dead code to delete in Phase 11: `backend/src/` (old Express backend),
 
 Known debts (fix inside the phase that touches them):
 - `chat.py` still builds its system prompt inline and reaches Supabase directly from the router.
-- `gemini_service.py` should be split into `embeddings.py` and `llm_router.py` (Phase 8).
 - `generate_response` and `process_notes` do not log to `agent_logs`.
 - `memory.py` router has no UI; `/auth/*` backend routes are unused (the frontend talks to Supabase Auth directly).
 - CORS is `*`.
@@ -202,7 +207,7 @@ change, and one day a name can point at YUDO's own tuned model.
 
 | YUDO name | Today | Used for |
 |---|---|---|
-| Lite | `llama-3.1-8b-instant` on Groq for re-rank and simple turns; `openai/gpt-oss-120b` when tools are needed | Free |
+| Lite | `openai/gpt-oss-20b` on Groq for re-rank; `openai/gpt-oss-120b` for the chat answer (tool calling). `llama-3.1-8b-instant` is no longer offered by Groq | Free |
 | Core | `openai/gpt-oss-120b` on Groq | Plus, Pro |
 | Max | a top model (Claude Sonnet 5.5 / Opus 5.5 class) | Pro, capped |
 

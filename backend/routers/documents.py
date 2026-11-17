@@ -1,7 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
 from services.supabase_client import supabase
-from services.gemini_service import generate_response
-from services.hybrid_search import hybrid_search, rerank_candidates
+from services import limits
 from services.document_ingestion import ingest_document
 from services.documents_service import delete_document, DocumentNotFound
 from middleware.auth import get_current_user
@@ -41,6 +40,7 @@ async def upload_document(
     services/document_ingestion.ingest_document.
     """
     file_bytes = await file.read()
+    limits.check_upload(user.id, len(file_bytes))  # raises LimitReached -> HTTP 402
     description = context or type or "Uploaded document"
 
     try:
@@ -139,28 +139,3 @@ async def list_documents(user=Depends(get_current_user)):
         })
 
     return docs
-
-
-@router.get("/search-document")
-async def search_document(query: str, user=Depends(get_current_user)):
-    """
-    Hybrid semantic + keyword search over documents with LLM re-ranking.
-    """
-    if not query:
-        raise HTTPException(status_code=400, detail="Query is required")
-
-    # 1. Hybrid Search (pgvector cosine + keyword full-text via RRF)
-    candidates = await hybrid_search(query=query, user_id=user.id, source_type="document", match_count=8)
-
-    if not candidates:
-        return {"answer": "I couldn't find relevant documents for your query.", "matches": []}
-
-    # 2. Re-rank Step using Groq (logged in agent_logs)
-    reranked_matches = await rerank_candidates(query=query, candidates=candidates, user_id=user.id, top_k=5)
-
-    # 3. Grounded generation using re-ranked context
-    context_text = "\n---\n".join(m.get("content", "") for m in reranked_matches)
-    answer = generate_response(query, context_text)
-
-    return {"answer": answer, "matches": reranked_matches}
-

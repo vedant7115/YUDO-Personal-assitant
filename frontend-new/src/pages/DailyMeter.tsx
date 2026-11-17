@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Activity, Check, ChevronLeft, ChevronRight, Flame, Pencil } from 'lucide-react';
-import { getMeter, setMeterCheckin, setMeterTasks, type MeterView } from '../lib/api';
+import { getMeter, getPlan, setMeterCheckin, setMeterTasks, type MeterView } from '../lib/api';
 import { Card, PageHeader, Spinner, EmptyState } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Field';
 import { Modal } from '../components/ui/Modal';
 import { useToast } from '../components/ui/Toast';
 
-const MAX_TASKS = 10;
+const MAX_TASKS = 10; // the most any plan allows; the user's own limit comes from /api/plan
 
 /** "2026-11" + 3 -> "2026-11-03" */
 const dayKey = (month: string, day: number) => `${month}-${String(day).padStart(2, '0')}`;
@@ -66,6 +66,12 @@ export function DailyMeter() {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
+  const [maxTasks, setMaxTasks] = useState(MAX_TASKS);
+
+  // How many tasks this user's plan allows (Free: 5, paid: 10).
+  useEffect(() => {
+    getPlan().then((p) => setMaxTasks(p.plan.meter_tasks)).catch(() => {});
+  }, []);
 
   const load = (month?: string) => {
     setError('');
@@ -92,7 +98,8 @@ export function DailyMeter() {
   };
 
   const openEditor = () => {
-    setDraft([...view.tasks, ...Array(MAX_TASKS).fill('')].slice(0, MAX_TASKS));
+    const slots = Math.max(maxTasks, view.tasks.length);
+    setDraft([...view.tasks, ...Array(slots).fill('')].slice(0, slots));
     setEditing(true);
   };
 
@@ -135,7 +142,7 @@ export function DailyMeter() {
           <EmptyState
             icon={<Activity size={22} />}
             title={`No tasks set for ${monthLabel(view.month)}`}
-            body="Choose up to 10 things you want to do every day, like “Gym” or “3 DSA problems”. You can also tell YUDO in chat."
+            body={`Choose up to ${maxTasks} things you want to do every day, like “Gym” or “3 DSA problems”. You can also tell YUDO in chat.`}
             action={isCurrent && <Button onClick={openEditor}>Set this month's tasks</Button>}
           />
         </Card>
@@ -223,7 +230,7 @@ export function DailyMeter() {
       )}
 
       <Modal open={editing} title={`Tasks for ${monthLabel(view.month)}`} onClose={() => setEditing(false)}>
-        <p className="mb-4 text-sm text-muted">Up to 10 short daily tasks. Rename freely; clearing a task at the end removes it and its ticks.</p>
+        <p className="mb-4 text-sm text-muted">Up to {maxTasks} short daily tasks. Rename freely; clearing a task at the end removes it and its ticks.</p>
         <div className="grid max-h-[50vh] gap-2 overflow-y-auto pr-1">
           {draft.map((value, i) => (
             <div key={i} className="flex items-center gap-2">
