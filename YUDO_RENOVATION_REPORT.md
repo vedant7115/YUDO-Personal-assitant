@@ -55,8 +55,34 @@ Honest limits:
 2. Create a **second, free Supabase project** for tests. Run `docs/TEST_PROJECT_SETUP.sql` in it once. Then create `backend/.env.test` with that project's `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` and `SUPABASE_ANON_KEY`.
 3. Rotate the password that was in `test_real_request.py`.
 
-## Phase 2: reliability, tests, CI
-Not started.
+## Phase 2: reliability, tests, CI (2026-11-30)
+
+| # | Item | Status | Where | Evidence |
+|---|------|--------|-------|----------|
+| 8 | Blocking routes made `def` | **DONE** | 16 routes in `routers/*.py` plus `middleware/auth.py::get_current_user` are plain `def` (FastAPI's thread pool) | 71 tests pass through the real app |
+| 8 | Async chat path does not block the event loop | **DONE** | `chat_service.answer` and `run_agent` use `asyncio.to_thread` for DB, tool and embedding work; `hybrid_search._search_rows`; `cost_tracker.log_agent_call` | tests pass; not load-tested |
+| 8 | Background uploads | **DONE** | `routers/documents.py::upload_document` returns 202 `pending`; `document_ingestion.process_document` runs as a BackgroundTask; `Documents.tsx` polls every 3 s; a row still pending after 10 min is shown as failed (`_present`) | `tests/test_upload_background.py` (3 tests). Not yet tried in a browser. |
+| 9 | LLM chain + retry + deadline | **DONE** | `services/llm_router.py::complete`: gpt-oss-120b → gpt-oss-20b → qwen3.8-27b; one retry on 429/5xx honouring Retry-After (capped 3 s); skips models cooling down or near their token limit (`RateLimitTracker`); 30 s per chat turn, 8 s for re-rank; SDK retries off | `tests/test_llm_router.py` (15 tests, Groq mocked). One live call: 200, 509 ms, 77/33 tokens, rate-limit header read (7,752 tokens left). |
+| 9 | Friendly fallback | **DONE** | `chat_service.FALLBACK_ERROR` on `AllModelsFailed` | `test_chat_shows_friendly_message_when_everything_fails` |
+| 9 / 14 | JSON logs with request_id | **DONE** | `services/logging_setup.py` (ContextVar set in the `main.py` middleware); one `llm_call` line per attempt with model, status, tokens, latency, fallback_step; agent_logs is kept | seen in the live call output |
+| 10 | Embedding memory decision | **DONE (code) / PARTIAL (data)** | Measured: app alone 137 MB; with bge-base 542 MB peak (over 512 MB); with bge-small 278 MB peak, 90 ms per chunk, 384 dims. Owner chose bge-small. `services/embeddings.py`, migrations 0008 and 0009, `scripts/reembed.py` | **Production is not migrated yet**: run 0008, then reembed, then 0009. Until then the local backend (now 384-dim) cannot search production. |
+| 11 | Blank-chunk bug | **DONE** | `utils/text_splitter.py::split_text` drops blank chunks | `tests/test_text_splitter.py` (7 tests). Before the fix, 3,000 spaces + "end" gave 3 blank chunks out of 4. |
+| 11 | HNSW in a migration, explicit params, ef_search | **DONE (written)** | `migrations/0009_embedding_384_switch.sql`: `hnsw (m = 16, ef_construction = 64)`; `hybrid_match_embeddings ... set hnsw.ef_search = 100` | not applied yet (see 10) |
+| 11 | Fail-safe re-rank and search | **DONE** | `hybrid_search.rerank_candidates` keeps the search order on any error or after 8 s; `hybrid_search` returns [] if the RPC fails | already worked this way; no new test |
+| 12 | Eval set | **PARTIAL** | `backend/tests/eval/fixtures.py` (6 synthetic documents → 52 chunks, 24 questions), `backend/scripts/eval_retrieval.py` | **Not run: needs the test project** (`backend/.env.test`). No numbers yet. |
+| 13 | Broken tests | **DONE** | removed `test_phase2_rag.py` and `test_real_doc_upload.py` (they wrote to production) | none needed |
+| 13 | ESLint | **DONE** | 23 errors → **0** (5 react-hooks/exhaustive-deps warnings remain) | `npm run lint` in CI |
+| 13 | npm vulnerabilities | **DONE** | `npm audit fix`: 3 high → **0** (production and dev) | `npm audit --omit=dev --audit-level=high` in CI |
+| 13 | Pinned deps | **DONE** | `backend/requirements.txt` (exact versions), `requirements-dev.txt` | CI installs them on a fresh runner |
+| 13 | CI + badge | **DONE** | `.github/workflows/ci.yml`; badge in `README.md` | first GitHub run: **success** for both jobs (run 46412209480, commit 1d5db88) |
+| 14 | /health checks the DB, version | **DONE** | `main.py::health` (503 if the DB is down), `/version` | `tests/test_health.py` (2 tests); against production: 200, database ok, 1,509 ms (cold) |
+| — | Legacy code removed | **DONE** | old Express backend (`backend/src`), static HTML `frontend/`, root `connector.py`, `stitch_login.html`, stale `database/schema.sql` | still in git history |
+
+**Tests:** 71 offline backend tests pass locally and in CI. The 30 integration checks and the eval are written but have not been run.
+
+### Still needed from the owner for Phase 2
+1. Production: run `migrations/0008_embedding_384_prepare.sql`, then `python scripts/reembed.py` (from `backend/`), then `migrations/0009_embedding_384_switch.sql`.
+2. Test project: create `backend/.env.test` (template: `backend/.env.test.example`). If the old setup SQL was already run there, also run 0008 and then 0009 in the test project.
 
 ## Phase 3: deploy
 Not started.

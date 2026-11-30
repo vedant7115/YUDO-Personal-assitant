@@ -244,3 +244,41 @@ go through one router function. Users see our names, YUDO Lite and YUDO Core; th
 maps a name and a purpose, like 'rerank' or 'chat', to a real provider model and logs
 tokens, cost and latency. So swapping a model, or adding a premium one, is a one-line
 change, and I can show from the log exactly which model served each call and what it cost."
+
+---
+
+## Renovation Phases 1-2: security, reliability, CI (2026-11-30)
+
+**What.** Removed the shared-client auth router. Added a prompt-injection guard
+(data block, write tools only on request, server refuses tools that were not
+offered, confirmation before replacing the Daily Meter list, prompt-leak
+filter). One Pydantic model per tool. Private storage with signed URLs. Upload
+allowlist with a magic-byte check. Rate limits. Generic errors with a request
+id. A two-user isolation suite. An LLM fallback chain with retry and a
+deadline. JSON logs. Plain `def` routes and background uploads. bge-small
+embeddings to fit 512 MB. HNSW in a migration. Blank-chunk fix. CI.
+
+**Why.** The audit found five out of six injected tool calls attempted, a
+public bucket, a shared-client login bug, no CI, and a backend that would not
+fit the free Render instance (542 MB measured).
+
+**Trade-offs.**
+- The write-intent check is a keyword list: simple and explainable, but it has
+  false positives. A false positive only offers write tools; the model still
+  has to choose to use one.
+- Rate limits live in process memory, which is fine for one instance; more
+  instances would need Redis.
+- bge-small is a little weaker than bge-base, but saves 264 MB. The eval
+  harness is ready to measure the difference.
+- Background tasks die with the process, so a stale-pending rule shows those
+  uploads as failed instead of adding a job queue.
+
+**60-second version.** "The audit showed the agent would obey instructions
+hidden in an uploaded document. I stopped trusting the model for that: the
+server only offers write tools when the user's own message asks for a change,
+and it refuses any tool call that was not offered. A fake model that obeys every
+injection now executes zero writes in the tests, and the real model attempted
+zero out of six. Then I made it production-shaped: private files behind
+5-minute signed URLs, rate limits, validated tool arguments, a three-model
+fallback chain with a deadline, JSON logs with request ids, and CI that runs 71
+tests on every push."
