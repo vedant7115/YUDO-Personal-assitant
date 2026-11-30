@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { FileText, Upload, Trash2, Search, ExternalLink, AlertCircle } from 'lucide-react';
-import { deleteDocument, getDocumentFileUrl, getDocuments, uploadDocument, type DocumentItem } from '../lib/api';
+import { deleteDocument, getDocumentFileUrl, getDocuments, uploadDocument, type DocumentItem, errorMessage } from '../lib/api';
 import { Card, PageHeader, Spinner, EmptyState, Badge } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { Field, Input, Textarea } from '../components/ui/Field';
 import { Modal } from '../components/ui/Modal';
-import { useToast } from '../components/ui/Toast';
+import { useToast } from '../components/ui/toastContext';
 import { formatDate } from '../lib/format';
 
 const STATUS: Record<DocumentItem['status'], { tone: 'success' | 'warning' | 'danger'; label: string }> = {
@@ -27,7 +27,7 @@ export function Documents() {
   const [toDelete, setToDelete] = useState<DocumentItem | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  const load = () => getDocuments().then(setDocs).catch((e) => { toast(e.message, 'error'); setDocs([]); });
+  const load = () => getDocuments().then(setDocs).catch((e) => { toast(errorMessage(e), 'error'); setDocs([]); });
   useEffect(() => { load(); }, []);
 
   // Uploads are processed in the background: while any document is still
@@ -61,8 +61,8 @@ export function Documents() {
       setDescription('');
       closeUpload();
       await load();
-    } catch (err: any) {
-      toast(err.message, 'error');
+    } catch (err) {
+      toast(errorMessage(err), 'error');
     } finally {
       setUploading(false);
     }
@@ -76,9 +76,9 @@ export function Documents() {
       const url = await getDocumentFileUrl(d.id);
       if (tab) tab.location.href = url;
       else window.location.href = url;
-    } catch (err: any) {
+    } catch (err) {
       tab?.close();
-      toast(err.message, 'error');
+      toast(errorMessage(err), 'error');
     }
   };
 
@@ -90,8 +90,8 @@ export function Documents() {
       setDocs((prev) => prev?.filter((d) => d.id !== toDelete.id) || null);
       toast(`"${toDelete.name}" deleted`);
       setToDelete(null);
-    } catch (err: any) {
-      toast(err.message, 'error');
+    } catch (err) {
+      toast(errorMessage(err), 'error');
     } finally {
       setDeleting(false);
     }

@@ -1,12 +1,12 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, CalendarDays, Check, Flame, Target } from 'lucide-react';
-import { addNote, getDashboardStats, getMeter, setMeterCheckin, type DashboardStats, type MeterView } from '../lib/api';
+import { addNote, getDashboardStats, getMeter, setMeterCheckin, type DashboardStats, type MeterView, errorMessage } from '../lib/api';
 import { supabase } from '../lib/supabase';
 import { Card, PageHeader, Spinner, Badge } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Field';
-import { useToast } from '../components/ui/Toast';
+import { useToast } from '../components/ui/toastContext';
 import { formatDate } from '../lib/format';
 
 function greeting() {
@@ -36,7 +36,7 @@ export function Dashboard() {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    getDashboardStats().then(setStats).catch((e) => setError(e.message));
+    getDashboardStats().then(setStats).catch((e) => setError(errorMessage(e)));
     getMeter().then(setMeter).catch(() => setMeter(null)); // the meter card simply hides if it can't load
     supabase.auth.getUser().then(({ data }) => {
       const meta = data.user?.user_metadata || {};
@@ -49,8 +49,8 @@ export function Dashboard() {
   const toggleTask = async (index: number) => {
     try {
       setMeter(await setMeterCheckin(index, !todayDone.includes(index)));
-    } catch (e: any) {
-      toast(e.message, 'error');
+    } catch (e) {
+      toast(errorMessage(e), 'error');
     }
   };
 
@@ -63,8 +63,8 @@ export function Dashboard() {
       setNote('');
       toast('Saved to your notes');
       setStats((s) => (s ? { ...s, notes: s.notes + 1 } : s));
-    } catch (err: any) {
-      toast(err.message, 'error');
+    } catch (err) {
+      toast(errorMessage(err), 'error');
     } finally {
       setSaving(false);
     }

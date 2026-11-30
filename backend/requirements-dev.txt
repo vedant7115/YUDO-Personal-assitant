@@ -1,0 +1,5 @@
+# Test-only dependencies (CI installs this file).
+-r requirements.txt
+pytest==8.4.2
+httpx==0.28.1
+psutil==7.2.2

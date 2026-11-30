@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, MessageSquare, FileText, StickyNote, CalendarDays, Target, BookOpen,
@@ -33,7 +33,13 @@ export function Layout() {
   const location = useLocation();
   const [moreOpen, setMoreOpen] = useState(false);
 
-  useEffect(() => setMoreOpen(false), [location.pathname]);
+  // Close the "More" menu whenever the page changes (adjusting state during
+  // render, as React recommends, instead of setState inside an effect).
+  const [lastPath, setLastPath] = useState(location.pathname);
+  if (lastPath !== location.pathname) {
+    setLastPath(location.pathname);
+    setMoreOpen(false);
+  }
 
   const handleLogout = async () => {
     await supabase.auth.signOut();

@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { StickyNote, Pencil, Trash2, Check, X } from 'lucide-react';
-import { addNote, deleteNote, getNotes, updateNote, type Note } from '../lib/api';
+import { addNote, deleteNote, getNotes, updateNote, type Note, errorMessage } from '../lib/api';
 import { Card, PageHeader, Spinner, EmptyState } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { Textarea } from '../components/ui/Field';
 import { Modal } from '../components/ui/Modal';
-import { useToast } from '../components/ui/Toast';
+import { useToast } from '../components/ui/toastContext';
 import { formatDate } from '../lib/format';
 
 export function Notes() {
@@ -17,7 +17,7 @@ export function Notes() {
   const [editText, setEditText] = useState('');
   const [toDelete, setToDelete] = useState<Note | null>(null);
 
-  const load = () => getNotes().then(setNotes).catch((e) => { toast(e.message, 'error'); setNotes([]); });
+  const load = () => getNotes().then(setNotes).catch((e) => { toast(errorMessage(e), 'error'); setNotes([]); });
   useEffect(() => { load(); }, []);
 
   const save = async () => {
@@ -28,8 +28,8 @@ export function Notes() {
       setDraft('');
       toast('Note saved');
       await load();
-    } catch (e: any) {
-      toast(e.message, 'error');
+    } catch (e) {
+      toast(errorMessage(e), 'error');
     } finally {
       setSaving(false);
     }
@@ -42,8 +42,8 @@ export function Notes() {
       setNotes((prev) => prev?.map((n) => (n.id === id ? { ...n, content: editText.trim() } : n)) || null);
       setEditingId(null);
       toast('Note updated');
-    } catch (e: any) {
-      toast(e.message, 'error');
+    } catch (e) {
+      toast(errorMessage(e), 'error');
     }
   };
 
@@ -53,8 +53,8 @@ export function Notes() {
       await deleteNote(toDelete.id);
       setNotes((prev) => prev?.filter((n) => n.id !== toDelete.id) || null);
       toast('Note deleted');
-    } catch (e: any) {
-      toast(e.message, 'error');
+    } catch (e) {
+      toast(errorMessage(e), 'error');
     } finally {
       setToDelete(null);
     }

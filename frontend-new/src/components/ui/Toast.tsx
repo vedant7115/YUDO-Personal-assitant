@@ -1,10 +1,9 @@
-import { createContext, useCallback, useContext, useState, type ReactNode } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import { CheckCircle2, AlertCircle } from 'lucide-react';
 
-type ToastKind = 'success' | 'error';
-interface ToastItem { id: number; kind: ToastKind; text: string }
+import { ToastContext, type ToastKind } from './toastContext';
 
-const ToastContext = createContext<(text: string, kind?: ToastKind) => void>(() => {});
+interface ToastItem { id: number; kind: ToastKind; text: string }
 
 /** Small confirmations ("Note saved") and errors, shown bottom-right for 3.5 s. */
 export function ToastProvider({ children }: { children: ReactNode }) {
@@ -31,4 +30,3 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   );
 }
 
-export const useToast = () => useContext(ToastContext);

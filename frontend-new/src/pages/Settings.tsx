@@ -7,7 +7,7 @@ import { getSavedTheme, saveTheme, type Theme } from '../lib/theme';
 import { Badge, Card, PageHeader } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { Field, Input } from '../components/ui/Field';
-import { useToast } from '../components/ui/Toast';
+import { useToast } from '../components/ui/toastContext';
 
 const THEMES: { value: Theme; label: string; icon: typeof Sun }[] = [
   { value: 'light', label: 'Light', icon: Sun },

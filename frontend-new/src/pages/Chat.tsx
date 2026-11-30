@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowUp, FileText, StickyNote, Trash2 } from 'lucide-react';
-import { chatWithAgent, clearChatHistory, getChatHistory, LimitError, type ChatMessage } from '../lib/api';
+import { chatWithAgent, clearChatHistory, getChatHistory, LimitError, type ChatMessage, errorMessage } from '../lib/api';
 import { UpgradeCard } from '../components/UpgradeCard';
 import { RichText } from '../components/RichText';
-import { useToast } from '../components/ui/Toast';
+import { useToast } from '../components/ui/toastContext';
 import logo from '../assets/yudo-icon-main.webp';
 
 // `limit` marks a reply that is really "you hit your plan's limit": shown as an upgrade card.
@@ -44,9 +44,9 @@ export function Chat() {
     try {
       const res = await chatWithAgent(query);
       setMessages((prev) => [...prev, { role: 'assistant', content: res.answer, sources: res.sources }]);
-    } catch (e: any) {
+    } catch (e) {
       const limit = e instanceof LimitError;
-      setMessages((prev) => [...prev, { role: 'assistant', content: e.message || 'Something went wrong. Please try again.', error: !limit, limit }]);
+      setMessages((prev) => [...prev, { role: 'assistant', content: errorMessage(e) || 'Something went wrong. Please try again.', error: !limit, limit }]);
     } finally {
       setLoading(false);
     }
@@ -62,8 +62,8 @@ export function Chat() {
       await clearChatHistory();
       setMessages([]);
       toast('Chat cleared');
-    } catch (e: any) {
-      toast(e.message, 'error');
+    } catch (e) {
+      toast(errorMessage(e), 'error');
     }
   };
 

@@ -26,15 +26,21 @@ async function toError(res: Response): Promise<Error> {
   return new Error(`Request failed (${res.status})`);
 }
 
+/** A readable message from anything thrown (Error, string, or something else). */
+export function errorMessage(e: unknown): string {
+  if (e instanceof Error) return e.message;
+  return typeof e === 'string' ? e : 'Something went wrong. Please try again.';
+}
+
 /** Authenticated request to the YUDO backend; throws Error with a readable message. */
-async function request<T = any>(path: string, init: RequestInit = {}): Promise<T> {
+async function request<T = unknown>(path: string, init: RequestInit = {}): Promise<T> {
   const { data: { session } } = await supabase.auth.getSession();
   if (!session?.access_token) throw new Error('You are signed out. Please log in again.');
 
   const headers: Record<string, string> = { Authorization: `Bearer ${session.access_token}` };
   if (init.body && !(init.body instanceof FormData)) headers['Content-Type'] = 'application/json';
 
-  const res = await fetch(`${API_BASE_URL}${path}`, { ...init, headers: { ...headers, ...(init.headers as any) } });
+  const res = await fetch(`${API_BASE_URL}${path}`, { ...init, headers: { ...headers, ...(init.headers as Record<string, string> | undefined) } });
   if (!res.ok) throw await toError(res);
   return res.json();
 }

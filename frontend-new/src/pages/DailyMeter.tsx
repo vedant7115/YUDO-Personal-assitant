@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Activity, Check, ChevronLeft, ChevronRight, Flame, Pencil } from 'lucide-react';
-import { getMeter, getPlan, setMeterCheckin, setMeterTasks, type MeterView } from '../lib/api';
+import { getMeter, getPlan, setMeterCheckin, setMeterTasks, type MeterView, errorMessage } from '../lib/api';
 import { Card, PageHeader, Spinner, EmptyState } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Field';
 import { Modal } from '../components/ui/Modal';
-import { useToast } from '../components/ui/Toast';
+import { useToast } from '../components/ui/toastContext';
 
 const MAX_TASKS = 10; // the most any plan allows; the user's own limit comes from /api/plan
 
@@ -75,7 +75,7 @@ export function DailyMeter() {
 
   const load = (month?: string) => {
     setError('');
-    getMeter(month).then(setView).catch((e) => setError(e.message));
+    getMeter(month).then(setView).catch((e) => setError(errorMessage(e)));
   };
   useEffect(() => load(), []);
 
@@ -92,8 +92,8 @@ export function DailyMeter() {
     const done = !doneOn(day).includes(taskIndex);
     try {
       setView(await setMeterCheckin(taskIndex, done, dayKey(view.month, day)));
-    } catch (e: any) {
-      toast(e.message, 'error');
+    } catch (e) {
+      toast(errorMessage(e), 'error');
     }
   };
 
@@ -109,8 +109,8 @@ export function DailyMeter() {
       setView(await setMeterTasks(draft, view.month));
       setEditing(false);
       toast('Tasks saved');
-    } catch (e: any) {
-      toast(e.message, 'error');
+    } catch (e) {
+      toast(errorMessage(e), 'error');
     } finally {
       setSaving(false);
     }

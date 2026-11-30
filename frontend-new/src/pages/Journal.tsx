@@ -1,11 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { BookOpen, Plus, Trash2 } from 'lucide-react';
-import { addJournalEntry, deleteJournalEntry, getJournal, type JournalEntry } from '../lib/api';
+import { addJournalEntry, deleteJournalEntry, getJournal, type JournalEntry, errorMessage } from '../lib/api';
 import { Card, PageHeader, Spinner, EmptyState, Badge } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { Field, Input, Textarea } from '../components/ui/Field';
 import { Modal } from '../components/ui/Modal';
-import { useToast } from '../components/ui/Toast';
+import { useToast } from '../components/ui/toastContext';
 import { formatDate } from '../lib/format';
 
 const MOODS = ['happy', 'motivated', 'neutral', 'tired', 'stressed', 'sad'] as const;
@@ -21,7 +21,7 @@ export function Journal() {
   const [saving, setSaving] = useState(false);
   const [toDelete, setToDelete] = useState<JournalEntry | null>(null);
 
-  const load = () => getJournal().then(setEntries).catch((e) => { toast(e.message, 'error'); setEntries([]); });
+  const load = () => getJournal().then(setEntries).catch((e) => { toast(errorMessage(e), 'error'); setEntries([]); });
   useEffect(() => { load(); }, []);
 
   const onSave = async (e: FormEvent) => {
@@ -33,8 +33,8 @@ export function Journal() {
       setOpen(false);
       toast('Entry saved');
       await load();
-    } catch (err: any) {
-      toast(err.message, 'error');
+    } catch (err) {
+      toast(errorMessage(err), 'error');
     } finally {
       setSaving(false);
     }
@@ -46,8 +46,8 @@ export function Journal() {
       await deleteJournalEntry(toDelete.id);
       setEntries((prev) => prev?.filter((x) => x.id !== toDelete.id) || null);
       toast('Entry deleted');
-    } catch (err: any) {
-      toast(err.message, 'error');
+    } catch (err) {
+      toast(errorMessage(err), 'error');
     } finally {
       setToDelete(null);
     }

@@ -1,11 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Target, Plus, Trash2 } from 'lucide-react';
-import { addGoal, deleteGoal, getGoals, updateGoalStatus, type Goal, type GoalStatus } from '../lib/api';
+import { addGoal, deleteGoal, getGoals, updateGoalStatus, type Goal, type GoalStatus, errorMessage } from '../lib/api';
 import { Card, PageHeader, Spinner, EmptyState } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { Field, Input, Textarea } from '../components/ui/Field';
 import { Modal } from '../components/ui/Modal';
-import { useToast } from '../components/ui/Toast';
+import { useToast } from '../components/ui/toastContext';
 import { formatDate, isPast } from '../lib/format';
 
 const COLUMNS: { status: GoalStatus; label: string; dot: string }[] = [
@@ -21,7 +21,7 @@ export function Goals() {
   const [form, setForm] = useState({ goal_title: '', description: '', deadline: '' });
   const [saving, setSaving] = useState(false);
 
-  const load = () => getGoals().then(setGoals).catch((e) => { toast(e.message, 'error'); setGoals([]); });
+  const load = () => getGoals().then(setGoals).catch((e) => { toast(errorMessage(e), 'error'); setGoals([]); });
   useEffect(() => { load(); }, []);
 
   const onAdd = async (e: FormEvent) => {
@@ -33,8 +33,8 @@ export function Goals() {
       setOpen(false);
       toast('Goal added');
       await load();
-    } catch (err: any) {
-      toast(err.message, 'error');
+    } catch (err) {
+      toast(errorMessage(err), 'error');
     } finally {
       setSaving(false);
     }
@@ -45,9 +45,9 @@ export function Goals() {
     setGoals((prev) => prev?.map((g) => (g.id === goal.id ? { ...g, status } : g)) || null);
     try {
       await updateGoalStatus(goal.id, status);
-    } catch (err: any) {
+    } catch (err) {
       setGoals((prev) => prev?.map((g) => (g.id === goal.id ? { ...g, status: previous } : g)) || null);
-      toast(err.message, 'error');
+      toast(errorMessage(err), 'error');
     }
   };
 
@@ -56,8 +56,8 @@ export function Goals() {
       await deleteGoal(goal.id);
       setGoals((prev) => prev?.filter((g) => g.id !== goal.id) || null);
       toast('Goal removed');
-    } catch (err: any) {
-      toast(err.message, 'error');
+    } catch (err) {
+      toast(errorMessage(err), 'error');
     }
   };
 

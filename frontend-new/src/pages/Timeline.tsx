@@ -1,11 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { CalendarDays, Plus, Trash2 } from 'lucide-react';
-import { addTimelineEvent, deleteTimelineEvent, getTimeline, type TimelineEvent } from '../lib/api';
+import { addTimelineEvent, deleteTimelineEvent, getTimeline, type TimelineEvent, errorMessage } from '../lib/api';
 import { Card, PageHeader, Spinner, EmptyState, Badge } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { Field, Input, Textarea } from '../components/ui/Field';
 import { Modal } from '../components/ui/Modal';
-import { useToast } from '../components/ui/Toast';
+import { useToast } from '../components/ui/toastContext';
 import { formatDate, isPast } from '../lib/format';
 
 export function Timeline() {
@@ -15,7 +15,7 @@ export function Timeline() {
   const [form, setForm] = useState({ event_title: '', description: '', event_date: '' });
   const [saving, setSaving] = useState(false);
 
-  const load = () => getTimeline().then(setEvents).catch((e) => { toast(e.message, 'error'); setEvents([]); });
+  const load = () => getTimeline().then(setEvents).catch((e) => { toast(errorMessage(e), 'error'); setEvents([]); });
   useEffect(() => { load(); }, []);
 
   const onAdd = async (e: FormEvent) => {
@@ -27,8 +27,8 @@ export function Timeline() {
       setOpen(false);
       toast('Event added');
       await load();
-    } catch (err: any) {
-      toast(err.message, 'error');
+    } catch (err) {
+      toast(errorMessage(err), 'error');
     } finally {
       setSaving(false);
     }
@@ -39,8 +39,8 @@ export function Timeline() {
       await deleteTimelineEvent(ev.id);
       setEvents((prev) => prev?.filter((x) => x.id !== ev.id) || null);
       toast('Event removed');
-    } catch (err: any) {
-      toast(err.message, 'error');
+    } catch (err) {
+      toast(errorMessage(err), 'error');
     }
   };
 
