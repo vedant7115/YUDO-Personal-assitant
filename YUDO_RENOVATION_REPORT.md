@@ -65,9 +65,9 @@ Honest limits:
 | 9 | LLM chain + retry + deadline | **DONE** | `services/llm_router.py::complete`: gpt-oss-120b → gpt-oss-20b → qwen3.8-27b; one retry on 429/5xx honouring Retry-After (capped 3 s); skips models cooling down or near their token limit (`RateLimitTracker`); 30 s per chat turn, 8 s for re-rank; SDK retries off | `tests/test_llm_router.py` (15 tests, Groq mocked). One live call: 200, 509 ms, 77/33 tokens, rate-limit header read (7,752 tokens left). |
 | 9 | Friendly fallback | **DONE** | `chat_service.FALLBACK_ERROR` on `AllModelsFailed` | `test_chat_shows_friendly_message_when_everything_fails` |
 | 9 / 14 | JSON logs with request_id | **DONE** | `services/logging_setup.py` (ContextVar set in the `main.py` middleware); one `llm_call` line per attempt with model, status, tokens, latency, fallback_step; agent_logs is kept | seen in the live call output |
-| 10 | Embedding memory decision | **DONE (code) / PARTIAL (data)** | Measured: app alone 137 MB; with bge-base 542 MB peak (over 512 MB); with bge-small 278 MB peak, 90 ms per chunk, 384 dims. Owner chose bge-small. `services/embeddings.py`, migrations 0008 and 0009, `scripts/reembed.py` | **Production is not migrated yet**: run 0008, then reembed, then 0009. Until then the local backend (now 384-dim) cannot search production. |
+| 10 | Embedding memory decision | **DONE** | Measured: app alone 137 MB; with bge-base 542 MB peak (over 512 MB); with bge-small 278 MB peak, 90 ms per chunk, 384 dims. Owner chose bge-small. `services/embeddings.py`, migrations 0008 and 0009, `scripts/reembed.py` | Production migrated 2026-11-30: 0008, then re-embed (26 rows in 15.8 s, 0 missing), then 0009. Read-only check after: all 26 rows have 384-dim vectors, `embedding_384` column gone, a 384-dim query through `hybrid_match_embeddings` returns 5 rows in 659 ms, the same query for a user with no data returns 0 rows, the app's `hybrid_search` (with re-rank) returns results in 652 ms. |
 | 11 | Blank-chunk bug | **DONE** | `utils/text_splitter.py::split_text` drops blank chunks | `tests/test_text_splitter.py` (7 tests). Before the fix, 3,000 spaces + "end" gave 3 blank chunks out of 4. |
-| 11 | HNSW in a migration, explicit params, ef_search | **DONE (written)** | `migrations/0009_embedding_384_switch.sql`: `hnsw (m = 16, ef_construction = 64)`; `hybrid_match_embeddings ... set hnsw.ef_search = 100` | not applied yet (see 10) |
+| 11 | HNSW in a migration, explicit params, ef_search | **DONE** | `migrations/0009_embedding_384_switch.sql`: `hnsw (m = 16, ef_construction = 64)`; `hybrid_match_embeddings ... set hnsw.ef_search = 100` | Applied to production 2026-11-30 (search works, see 10). Index presence was confirmed only by the migration's own check query; there is no read-only way to list indexes through the API. Leftover: an old `match_embeddings` overload with other parameter types still exists. The app never calls it. |
 | 11 | Fail-safe re-rank and search | **DONE** | `hybrid_search.rerank_candidates` keeps the search order on any error or after 8 s; `hybrid_search` returns [] if the RPC fails | already worked this way; no new test |
 | 12 | Eval set | **PARTIAL** | `backend/tests/eval/fixtures.py` (6 synthetic documents → 52 chunks, 24 questions), `backend/scripts/eval_retrieval.py` | **Not run: needs the test project** (`backend/.env.test`). No numbers yet. |
 | 13 | Broken tests | **DONE** | removed `test_phase2_rag.py` and `test_real_doc_upload.py` (they wrote to production) | none needed |
@@ -81,7 +81,7 @@ Honest limits:
 **Tests:** 71 offline backend tests pass locally and in CI. The 30 integration checks and the eval are written but have not been run.
 
 ### Still needed from the owner for Phase 2
-1. Production: run `migrations/0008_embedding_384_prepare.sql`, then `python scripts/reembed.py` (from `backend/`), then `migrations/0009_embedding_384_switch.sql`.
+1. ~~Production: 0008, re-embed, 0009~~ done 2026-11-30.
 2. Test project: create `backend/.env.test` (template: `backend/.env.test.example`). If the old setup SQL was already run there, also run 0008 and then 0009 in the test project.
 
 ## Phase 3: deploy
