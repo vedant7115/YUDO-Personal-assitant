@@ -9,14 +9,13 @@ every embeddings row with source_type='document' carries the documents.id
 it came from. A chunk without that link is never reported as "processed".
 """
 import io
-import os
-import time
 import logging
 
 import pdfplumber
 
 from services.supabase_client import supabase
 from services.embeddings import generate_embedding
+from services.upload_rules import UploadRejected, storage_path_for
 from utils.text_splitter import split_text
 
 logger = logging.getLogger(__name__)
@@ -50,36 +49,39 @@ def create_pending_document(user_id: str, filename: str, description: str,
     return res.data[0]["id"]
 
 
-def upload_to_storage(user_id: str, filename: str, file_bytes: bytes, mime_type: str) -> str:
-    """Upload the raw file to Supabase Storage under <user_id>/ and return its URL."""
-    file_path = f"{user_id}/{int(time.time())}_{filename}"
+def upload_to_storage(user_id: str, ext: str, file_bytes: bytes, mime_type: str) -> str:
+    """
+    Upload the raw file to the PRIVATE bucket under a generated name and return
+    its path (<user_id>/<uuid><ext>). Files are only ever served through
+    short-lived signed URLs (services/documents_service.signed_file_url).
+    """
+    path = storage_path_for(user_id, ext)
     supabase.storage.from_(STORAGE_BUCKET).upload(
-        path=file_path,
+        path=path,
         file=file_bytes,
         file_options={"content-type": mime_type},
     )
-    return f"{os.getenv('SUPABASE_URL')}/storage/v1/object/public/{STORAGE_BUCKET}/{file_path}"
+    return path
 
 
 def extract_text(file_bytes: bytes, mime_type: str, filename: str) -> str:
     """
     Get plain text from the file: pdfplumber for PDFs, UTF-8 decode for everything else.
-    Raises ValueError if a PDF cannot be parsed (the router turns that into HTTP 422).
+    Raises UploadRejected if a PDF cannot be parsed (the router turns that into HTTP 422).
     """
     if mime_type == "application/pdf":
         try:
             with pdfplumber.open(io.BytesIO(file_bytes)) as pdf:
                 text = "\n".join(page.extract_text() or "" for page in pdf.pages).strip()
         except Exception as pdf_err:
-            raise ValueError(f"Failed to parse PDF content: {pdf_err}")
+            raise UploadRejected("This PDF could not be read.") from pdf_err
     else:
         text = file_bytes.decode("utf-8", errors="ignore").strip()
 
     return text or f"File: {filename} (No extractable text found)"
 
 
-def build_chunk_rows(user_id: str, document_id: str, text: str,
-                     description: str, file_url: str) -> list[dict]:
+def build_chunk_rows(user_id: str, document_id: str, text: str, description: str) -> list[dict]:
     """
     Split text into overlapping chunks and embed each one.
 
@@ -99,7 +101,6 @@ def build_chunk_rows(user_id: str, document_id: str, text: str,
             "content": content,
             "embedding": generate_embedding(content),
             "source_type": "document",
-            "file_url": file_url,
             "context": description,
         })
     return rows
@@ -124,11 +125,11 @@ def insert_chunks(rows: list[dict], document_id: str) -> int:
     return len(stored)
 
 
-def mark_processed(document_id: str, file_url: str, size_bytes: int) -> None:
+def mark_processed(document_id: str, storage_path: str, size_bytes: int) -> None:
     """Set the documents row to status='processed' once its chunks are stored and linked."""
     supabase.table("documents").update({
         "status": "processed",
-        "file_url": file_url,
+        "storage_path": storage_path,
         "size_bytes": size_bytes,
     }).eq("id", document_id).execute()
 
@@ -138,14 +139,15 @@ def mark_failed(document_id: str, error: Exception) -> None:
     try:
         supabase.table("documents").update({
             "status": "failed",
-            "error_message": str(error),
+            # Users see this text, so keep it generic; details go to the server log.
+            "error_message": str(error) if isinstance(error, UploadRejected) else "Processing failed. Please try again.",
         }).eq("id", document_id).execute()
     except Exception as upd_err:
         logger.error(f"Failed to mark document {document_id} as failed: {upd_err}")
 
 
 def ingest_document(user_id: str, filename: str, file_bytes: bytes,
-                    mime_type: str, description: str) -> dict:
+                    ext: str, mime_type: str, description: str) -> dict:
     """
     Run the full upload pipeline and return a summary for the API response.
     On any error after the pending row exists, that row is marked 'failed'
@@ -155,11 +157,11 @@ def ingest_document(user_id: str, filename: str, file_bytes: bytes,
     document_id = create_pending_document(user_id, filename, description, size_bytes, mime_type)
 
     try:
-        file_url = upload_to_storage(user_id, filename, file_bytes, mime_type)
+        storage_path = upload_to_storage(user_id, ext, file_bytes, mime_type)
         text = extract_text(file_bytes, mime_type, filename)
-        rows = build_chunk_rows(user_id, document_id, text, description, file_url)
+        rows = build_chunk_rows(user_id, document_id, text, description)
         chunk_count = insert_chunks(rows, document_id)
-        mark_processed(document_id, file_url, size_bytes)
+        mark_processed(document_id, storage_path, size_bytes)
     except Exception as err:
         logger.error(f"Ingestion failed for {filename} (document_id={document_id}): {err}", exc_info=True)
         mark_failed(document_id, err)
@@ -169,7 +171,6 @@ def ingest_document(user_id: str, filename: str, file_bytes: bytes,
     return {
         "document_id": document_id,
         "status": "processed",
-        "file_url": file_url,
         "size_bytes": size_bytes,
         "chunks": chunk_count,
     }

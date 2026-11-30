@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { FileText, Upload, Trash2, Search, ExternalLink, AlertCircle } from 'lucide-react';
-import { deleteDocument, getDocuments, uploadDocument, type DocumentItem } from '../lib/api';
+import { deleteDocument, getDocumentFileUrl, getDocuments, uploadDocument, type DocumentItem } from '../lib/api';
 import { Card, PageHeader, Spinner, EmptyState, Badge } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { Field, Input, Textarea } from '../components/ui/Field';
@@ -56,6 +56,20 @@ export function Documents() {
       toast(err.message, 'error');
     } finally {
       setUploading(false);
+    }
+  };
+
+  // The bucket is private: fetch a 5-minute signed link, then open it.
+  // The tab is opened first (synchronously) so popup blockers allow it.
+  const openFile = async (d: DocumentItem) => {
+    const tab = window.open('', '_blank');
+    try {
+      const url = await getDocumentFileUrl(d.id);
+      if (tab) tab.location.href = url;
+      else window.location.href = url;
+    } catch (err: any) {
+      tab?.close();
+      toast(err.message, 'error');
     }
   };
 
@@ -117,10 +131,10 @@ export function Documents() {
                     )}
                   </div>
                   <span className="hidden sm:inline-flex"><Badge tone={STATUS[d.status]?.tone || 'success'}>{STATUS[d.status]?.label || 'Searchable'}</Badge></span>
-                  {d.url && (
-                    <a href={d.url} target="_blank" rel="noreferrer" className="rounded-lg p-2 text-muted hover:bg-surface-2 hover:text-ink" aria-label={`Open ${d.name}`}>
+                  {d.has_file && (
+                    <button onClick={() => openFile(d)} className="rounded-lg p-2 text-muted hover:bg-surface-2 hover:text-ink" aria-label={`Open ${d.name}`}>
                       <ExternalLink size={16} />
-                    </a>
+                    </button>
                   )}
                   <button onClick={() => setToDelete(d)} className="rounded-lg p-2 text-muted hover:bg-danger/10 hover:text-danger" aria-label={`Delete ${d.name}`}>
                     <Trash2 size={16} />
@@ -136,9 +150,10 @@ export function Documents() {
 
       <Modal open={uploadOpen} title="Upload a document" onClose={closeUpload}>
         <form onSubmit={onUpload} className="space-y-4">
-          <Field label="File" hint="PDF or text files work best. Text inside images isn't read yet.">
+          <Field label="File" hint="PDF, TXT, MD or CSV, up to 10 MB. Text inside images isn't read yet.">
             <input
               type="file"
+              accept=".pdf,.txt,.md,.csv"
               required
               onChange={(e) => setFile(e.target.files?.[0] || null)}
               className="block w-full text-sm text-muted file:mr-3 file:rounded-lg file:border-0 file:bg-accent/10 file:px-3 file:py-2 file:text-sm file:font-medium file:text-accent hover:file:bg-accent/15"

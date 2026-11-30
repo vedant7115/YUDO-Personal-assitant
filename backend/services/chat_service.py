@@ -97,7 +97,6 @@ def to_sources(snippets: list[dict]) -> list[dict]:
             "source_type": s.get("source_type"),
             "document_id": s.get("document_id"),
             "label": label[:60],
-            "file_url": s.get("file_url"),
         })
     return sources
 

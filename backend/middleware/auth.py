@@ -20,8 +20,11 @@ async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(s
                 detail="Invalid or expired token"
             )
         return user
-    except Exception as e:
+    except HTTPException:
+        raise
+    except Exception:
+        # Never echo the provider's error text to the client.
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=f"Authentication failed: {str(e)}"
+            detail="Invalid or expired token"
         )

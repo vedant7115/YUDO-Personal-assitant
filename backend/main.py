@@ -1,5 +1,9 @@
-from fastapi import FastAPI
+import uuid
+
+from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from slowapi.errors import RateLimitExceeded
+from slowapi.middleware import SlowAPIMiddleware
 from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
 
@@ -24,6 +28,7 @@ from routers.usage import router as usage_router
 from routers.meter import router as meter_router
 from routers.plan import router as plan_router
 from services.limits import LimitReached
+from services.rate_limit import limiter
 
 # ── App ───────────────────────────────────────────────────────────────────────
 app = FastAPI(
@@ -31,6 +36,41 @@ app = FastAPI(
     description="Personal AI Memory & Life Assistant – Python/FastAPI Backend",
     version="2.0.0"
 )
+
+# ── Rate limits (services/rate_limit.py) ──────────────────────────────────────
+app.state.limiter = limiter
+app.add_middleware(SlowAPIMiddleware)
+
+
+@app.exception_handler(RateLimitExceeded)
+async def rate_limited_handler(request: Request, exc: RateLimitExceeded):
+    return JSONResponse(status_code=429, content={
+        "detail": "Too many requests. Please wait a minute and try again.",
+        "request_id": getattr(request.state, "request_id", None),
+    })
+
+
+# ── Request id + no raw errors to clients ─────────────────────────────────────
+@app.middleware("http")
+async def add_request_id(request: Request, call_next):
+    """Give every request an id, return it in X-Request-ID, and use it in error replies."""
+    request.state.request_id = request.headers.get("x-request-id") or uuid.uuid4().hex[:12]
+    response = await call_next(request)
+    response.headers["X-Request-ID"] = request.state.request_id
+    return response
+
+
+@app.exception_handler(Exception)
+async def unexpected_error_handler(request: Request, exc: Exception):
+    """Log the real error with the request id; the client only gets a generic message."""
+    request_id = getattr(request.state, "request_id", None)
+    logging.getLogger("yudo.errors").error(f"unhandled error | request_id={request_id} | {request.url.path}",
+                                           exc_info=exc)
+    # This reply is built outside the request-id middleware, so set the header here too.
+    return JSONResponse(status_code=500, headers={"X-Request-ID": request_id or ""}, content={
+        "detail": "Something went wrong. Please try again.", "request_id": request_id,
+    })
+
 
 # ── CORS ──────────────────────────────────────────────────────────────────────
 app.add_middleware(

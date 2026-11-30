@@ -45,7 +45,7 @@ const json = (body: unknown) => JSON.stringify(body);
 export interface Note { id: string; content: string; date: string }
 export interface DocumentItem {
   id: string; name: string; description: string; size: string; size_bytes: number;
-  status: 'pending' | 'processed' | 'failed'; error_message?: string | null; date: string; url: string;
+  status: 'pending' | 'processed' | 'failed'; error_message?: string | null; date: string; has_file: boolean;
 }
 export interface TimelineEvent { id: string; event_title: string; description: string; event_date: string }
 export type GoalStatus = 'pending' | 'in-progress' | 'completed';
@@ -58,7 +58,7 @@ export interface DashboardStats {
   recent_timeline: { event_title: string; event_date: string }[];
   upcoming: UpcomingItem[];
 }
-export interface ChatSource { id: string; document_id: string | null; source_type: string; label: string; file_url?: string | null }
+export interface ChatSource { id: string; document_id: string | null; source_type: string; label: string }
 export interface ChatMessage { id?: string; role: 'user' | 'assistant'; content: string; sources?: ChatSource[] }
 export interface UpcomingItem { title: string; date: string; kind: 'event' | 'goal' }
 export interface MeterStats {
@@ -105,6 +105,9 @@ export const deleteNote = (id: string) => request(`/notes/${id}`, { method: 'DEL
 // ── Documents ───────────────────────────────────────────────────────────────
 export const getDocuments = () => request<DocumentItem[]>('/documents/list-documents');
 export const deleteDocument = (id: string) => request(`/documents/${id}`, { method: 'DELETE' });
+/** Files are private: ask the backend for a 5-minute signed link, then open it. */
+export const getDocumentFileUrl = (id: string) =>
+  request<{ url: string; expires_in: number }>(`/documents/${id}/file`).then((r) => r.url);
 export function uploadDocument(file: File, context: string, type: string) {
   const form = new FormData();
   form.append('file', file);
