@@ -12,7 +12,6 @@ import logging
 logging.basicConfig(level=logging.INFO, format="%(levelname)s:%(name)s: %(message)s")
 
 # ── Routers ──────────────────────────────────────────────────────────────────
-from routers.auth import router as auth_router
 from routers.chat import router as chat_router
 from routers.documents import router as documents_router
 from routers.memory import router as memory_router
@@ -43,7 +42,6 @@ app.add_middleware(
 )
 
 # ── Route Registration ────────────────────────────────────────────────────────
-app.include_router(auth_router)
 app.include_router(chat_router)
 app.include_router(documents_router)
 app.include_router(memory_router)
