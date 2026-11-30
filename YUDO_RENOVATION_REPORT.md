@@ -14,8 +14,8 @@ Numbers are measured only. Updated after each phase.
 | 2 | Confirm before `set_month_tasks` replaces a list | **DONE** | `agent_guard.py::needs_confirmation`, `chat_service.py::run_tool_call` | `test_set_month_tasks_needs_confirmation` |
 | 2 | Never reveal the system prompt | **DONE** | prompt rule + `agent_guard.py::leaks_system_prompt` replaces the reply | `test_system_prompt_leak_is_replaced`; live run 0 leaks |
 | 3 | Pydantic validation per tool | **DONE** | `services/tool_schemas.py` (one model per tool; the same models generate the LLM schema), `services/agent_tools.py::validate_args` | `tests/test_tool_validation.py`: 12 invalid cases return `{"error": ...}` and the DB is never touched |
-| 4 | Private bucket + per-user storage policies | **PARTIAL** | `backend/migrations/0007_private_storage.sql` | Written, **not yet applied to production** (the owner runs it in the SQL Editor). Until it runs, new uploads fail because `documents.storage_path` doesn't exist yet. |
-| 4 | Signed URLs | **DONE (code)** | `services/documents_service.py::signed_file_url` (5 min), `GET /api/documents/{id}/file`, `frontend-new/src/pages/Documents.tsx::openFile` | Positive and negative checks are in the isolation suite (not run yet, see 5). TypeScript passes. |
+| 4 | Private bucket + per-user storage policies | **DONE** | `backend/migrations/0007_private_storage.sql` | Applied to production 2026-11-30. Verified: bucket `public=False`, limit 10,485,760 bytes, 4 allowed types; 9 of 9 documents have `storage_path`; an old public URL now returns 400; an anon-key download returns 404; an anon list of the owner's folder returns 0 objects. |
+| 4 | Signed URLs | **DONE** | `services/documents_service.py::signed_file_url` (5 min), `GET /api/documents/{id}/file`, `frontend-new/src/pages/Documents.tsx::openFile` | Production, read-only check: the owner's signed link returns 200; another user id gets DocumentNotFound (404). A new upload through the UI has not been tested yet. |
 | 5 | Two-user isolation tests | **PARTIAL** | `backend/tests/integration/test_isolation.py`: 30 checks (8 read, 1 signed-link, 7 update/delete, untouched-data check, clear-chat, 10 direct RLS reads, direct storage download) | **Not run yet: needs a separate Supabase test project.** The conftest refuses to run against the production URL. |
 | 6 | Question length cap | **DONE** | `routers/chat.py::ChatRequest` (2,000 chars) | `test_question_length_limit` |
 | 6 | Upload limits | **DONE** | `services/upload_rules.py::check_upload_file`: 10 MB, allowlist pdf/txt/md/csv, magic-byte check, UTF-8 check; `storage_path_for` generates `<user_id>/<uuid>.<ext>` | 6 rejection tests; API test proves ingestion never runs for a fake PDF |
@@ -51,7 +51,7 @@ Honest limits:
 
 ### What the owner must do for Phase 1 to be complete
 
-1. Run `backend/migrations/0007_private_storage.sql` in the **production** SQL Editor. The last query should return `bucket_public = false`, `size_limit = 10485760`, `policies = 4` and `rows_missing_path = 0`.
+1. ~~Run migration 0007 in production~~ done 2026-11-30.
 2. Create a **second, free Supabase project** for tests. Run `docs/TEST_PROJECT_SETUP.sql` in it once. Then create `backend/.env.test` with that project's `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` and `SUPABASE_ANON_KEY`.
 3. Rotate the password that was in `test_real_request.py`.
 
