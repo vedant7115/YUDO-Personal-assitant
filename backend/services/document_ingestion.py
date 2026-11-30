@@ -88,8 +88,8 @@ def build_chunk_rows(user_id: str, document_id: str, text: str, description: str
     Purpose: turn one document into rows ready for the embeddings table.
     Inputs:  extracted text, plus the owning user_id and document_id.
     Outputs: list of dicts, each with document_id set (never None).
-    Model:   FastEmbed BAAI/bge-base-en-v1.5 (768-dim), runs locally.
-    Cost:    $0 (no API call); about 50-150 ms of CPU per chunk.
+    Model:   FastEmbed BAAI/bge-small-en-v1.5 (384-dim), runs locally.
+    Cost:    $0 (no API call); about 90 ms of CPU per chunk.
     """
     chunks = split_text(text, chunk_size=CHUNK_SIZE, chunk_overlap=CHUNK_OVERLAP)
     rows = []

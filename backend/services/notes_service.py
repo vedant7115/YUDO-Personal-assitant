@@ -16,7 +16,7 @@ def update_note(user_id: str, note_id: str, content: str) -> dict:
 
     Inputs:  user_id, note_id, new content.
     Outputs: {"id", "content"} of the updated note.
-    Model:   FastEmbed BAAI/bge-base-en-v1.5 (local).
+    Model:   FastEmbed BAAI/bge-small-en-v1.5 (local).
     Cost:    $0; ~50-150 ms CPU for the new embedding.
     """
     res = supabase.table("embeddings").update({

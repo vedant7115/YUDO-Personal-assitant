@@ -18,13 +18,13 @@ async def hybrid_search(
     """
     Retrieve the user's most relevant chunks via the hybrid_match_embeddings RPC
     (migration 0002). Postgres runs both searches and fuses them in one query:
-      - semantic: pgvector cosine similarity on the 768-dim embedding (weight 0.7)
+      - semantic: pgvector cosine similarity on the 384-dim embedding (weight 0.7)
       - keyword:  full-text search on the generated `fts` tsvector column (weight 0.3)
 
     Inputs:  query text, user_id (every row is filtered by it), optional source_type.
     Outputs: up to match_count rows: id, document_id, content, source_type,
              file_url, context, similarity.
-    Model:   FastEmbed bge-base-en-v1.5 for the query vector (local).
+    Model:   FastEmbed bge-small-en-v1.5 for the query vector (local).
     Cost:    $0 (local embedding plus one Postgres RPC; no LLM call).
     """
     query_embedding = generate_embedding(query)

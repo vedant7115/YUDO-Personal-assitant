@@ -29,7 +29,7 @@ from routers import notes as notes_router
 
 URL = os.environ["SUPABASE_URL"]
 admin = create_client(URL, os.environ["SUPABASE_SERVICE_ROLE_KEY"])
-FAKE_VECTOR = [0.01] * 768
+FAKE_VECTOR = [0.01] * 384
 
 
 def _new_user():

@@ -2,6 +2,8 @@ def split_text(text: str, chunk_size: int = 1000, chunk_overlap: int = 200) -> l
     """
     Splits text into chunks of maximum size `chunk_size` characters, with `chunk_overlap` character overlap.
     Tries to split on paragraphs, sentences, or words to preserve semantic structure.
+    Blank or whitespace-only chunks are dropped: embedding them wastes a row and
+    adds noise to search (this was a real bug, see tests/test_text_splitter.py).
     """
     if not text:
         return []
@@ -10,7 +12,7 @@ def split_text(text: str, chunk_size: int = 1000, chunk_overlap: int = 200) -> l
     
     def _split(text_to_split: str, current_separator_index: int) -> list[str]:
         if len(text_to_split) <= chunk_size:
-            return [text_to_split]
+            return [text_to_split] if text_to_split.strip() else []
             
         if current_separator_index >= len(separators):
             # Hard split by character size
@@ -67,4 +69,4 @@ def split_text(text: str, chunk_size: int = 1000, chunk_overlap: int = 200) -> l
             
         return chunks
         
-    return _split(text, 0)
+    return [c for c in _split(text, 0) if c.strip()]
