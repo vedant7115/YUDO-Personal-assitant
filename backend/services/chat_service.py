@@ -7,17 +7,24 @@ One chat turn, start to finish:
   3. answer     run the agent loop: the model may call tools, we run them, repeat
   4. save       store the question and the answer (with its sources)
 
+Prompt-injection defences (services/agent_guard.py) are applied in step 3:
+retrieved text is sent as a delimited, low-trust data block; write tools are
+offered only when the user's own message asks for a change; tool calls that
+were not offered are refused; replacing the Daily Meter list needs a "yes";
+replies that recite the system prompt are replaced.
+
 The router (routers/chat.py) only passes the request in and the result out.
 """
 import json
 import logging
 from datetime import date
 
-from prompts.agent import build_agent_system_prompt
-from services.agent_tools import TOOLS, execute_tool
-from services import limits, llm_router
+from prompts.agent import build_agent_system_prompt, build_data_message
+from services.agent_tools import execute_tool, validate_args
+from services import agent_guard, limits, llm_router, meter_service
 from services.hybrid_search import hybrid_search, rerank_candidates
 from services.plans import get_plan
+from services.tool_schemas import tool_definitions
 from services.supabase_client import supabase
 
 logger = logging.getLogger(__name__)
@@ -95,10 +102,6 @@ def to_sources(snippets: list[dict]) -> list[dict]:
     return sources
 
 
-def _memory_text(snippets: list[dict]) -> str:
-    return "\n---\n".join(f"[{s.get('source_type', 'memory')}] {s.get('content', '')}" for s in snippets)
-
-
 # ── Agent loop ───────────────────────────────────────────────────────────────
 
 def _parse_args(raw: str) -> dict:
@@ -108,22 +111,45 @@ def _parse_args(raw: str) -> dict:
         return {}
 
 
+def run_tool_call(name: str, raw_args: dict, user_id: str, allowed: set[str], user_message: str) -> dict:
+    """
+    Server-side gate in front of execute_tool. The model's request is refused when:
+      - the tool was not offered this turn (e.g. a write tool on a read-only question);
+      - it would replace a non-empty Daily Meter list without the user's "yes".
+    """
+    if name not in allowed:
+        logger.warning(f"refused tool call not offered this turn: {name}")
+        return {"error": f"{name} is not available for this request. Only the user can ask to change their data."}
+    if name == "set_month_tasks":
+        args, error = validate_args(name, raw_args)
+        if error:
+            return {"error": error}
+        current = meter_service.get_tasks(user_id, meter_service.month_bounds(None)[0])
+        if agent_guard.needs_confirmation(current, user_message):
+            return {"needs_confirmation": True, "current_tasks": current, "proposed_tasks": args["tasks"],
+                    "instruction": "Nothing was changed. Show both lists and ask the user to reply 'yes, replace' to confirm."}
+    return execute_tool(name, raw_args, user_id)
+
+
 async def run_agent(messages: list[dict], user_id: str, query: str, yudo_model: str) -> str:
     """
-    Ask the model; while it asks for tools, run them and ask again.
+    Ask the model; while it asks for tools, run them (through run_tool_call) and ask again.
 
-    Inputs:  messages (system + history + question), user_id, the raw question
-             (for logs), yudo_model ("lite" | "core").
+    Inputs:  messages (system + history + question + retrieved data), user_id,
+             the user's own latest message (decides which tools are allowed),
+             yudo_model ("lite" | "core").
     Outputs: the final answer text.
     Model:   via llm_router, purpose "chat" (Groq GROQ_MODEL, default openai/gpt-oss-120b).
     Cost:    ~1,500-2,500 input + ~150 output tokens per round, about $0.0003-0.0005;
              every round is logged to agent_logs by the router.
     """
+    allowed = agent_guard.allowed_tools(query)
+    tools = tool_definitions(allowed)
     for round_no in range(1, MAX_TOOL_ROUNDS + 1):
         try:
             reply = await llm_router.complete(
                 user_id=user_id, yudo_model=yudo_model, purpose="chat", messages=messages,
-                turn=query, iteration=round_no, tools=TOOLS,
+                turn=query, iteration=round_no, tools=tools,
             )
         except Exception as err:
             logger.warning(f"LLM error on round {round_no}: {err}")
@@ -131,7 +157,8 @@ async def run_agent(messages: list[dict], user_id: str, query: str, yudo_model: 
 
         calls = reply.tool_calls or []
         if not calls:
-            return reply.content or "Done."
+            text = reply.content or "Done."
+            return agent_guard.PROMPT_LEAK_REPLY if agent_guard.leaks_system_prompt(text) else text
 
         # Record the model's tool request, then each tool's result, and loop.
         messages.append({
@@ -142,10 +169,12 @@ async def run_agent(messages: list[dict], user_id: str, query: str, yudo_model: 
         })
         for c in calls:
             try:
-                result = execute_tool(c.function.name, _parse_args(c.function.arguments), user_id)
+                result = run_tool_call(c.function.name, _parse_args(c.function.arguments), user_id, allowed, query)
+            except limits.LimitReached as limit_err:
+                result = {"error": limit_err.message}
             except Exception as tool_err:
                 logger.warning(f"Tool {c.function.name} failed: {tool_err}")
-                result = {"error": str(tool_err)}
+                result = {"error": "The tool failed. Tell the user it did not work."}
             messages.append({"role": "tool", "tool_call_id": c.id, "name": c.function.name,
                              "content": json.dumps(result, default=str)})
 
@@ -159,6 +188,20 @@ def _first_name(user) -> str:
     return str(meta.get("full_name") or meta.get("name") or "").split(" ")[0]
 
 
+def build_messages(first_name: str, history: list[dict], query: str, snippets: list[dict]) -> list[dict]:
+    """
+    Order: our rules (system) -> past turns -> the retrieved data block -> the question.
+    The data block is its own message, wrapped in <retrieved_data>, so stored
+    text is never mixed into the system prompt.
+    """
+    system = build_agent_system_prompt(first_name, date.today().strftime("%A, %d %B %Y"))
+    messages = [{"role": "system", "content": system}]
+    messages += [{"role": m["role"], "content": m["content"]} for m in history]
+    messages.append({"role": "user", "content": build_data_message(agent_guard.wrap_retrieved(snippets))})
+    messages.append({"role": "user", "content": query})
+    return messages
+
+
 async def answer(user, query: str) -> dict:
     """
     Run one full chat turn for the signed-in user and return {answer, sources}.
@@ -170,10 +213,7 @@ async def answer(user, query: str) -> dict:
     snippets = await retrieve_memory(query, user.id, yudo_model)
     history = load_history(user.id)
 
-    system = build_agent_system_prompt(_first_name(user), date.today().strftime("%A, %d %B %Y"), _memory_text(snippets))
-    messages = [{"role": "system", "content": system}]
-    messages += [{"role": m["role"], "content": m["content"]} for m in history]
-    messages.append({"role": "user", "content": query})
+    messages = build_messages(_first_name(user), history, query, snippets)
 
     reply = await run_agent(messages, user.id, query, yudo_model)
     sources = [] if reply == FALLBACK_ERROR else to_sources(snippets)
