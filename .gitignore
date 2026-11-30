@@ -28,3 +28,7 @@ venv.bak/
 # MacOS / Windows
 .DS_Store
 Thumbs.db
+
+# Test project credentials (never commit)
+.env.test
+backend/.env.test

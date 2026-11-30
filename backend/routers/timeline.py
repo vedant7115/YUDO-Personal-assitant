@@ -43,9 +43,11 @@ async def get_timeline(user=Depends(get_current_user)):
 @router.delete("/{event_id}")
 async def delete_timeline_event(event_id: str, user=Depends(get_current_user)):
     """Delete a timeline event."""
-    supabase.table("timeline")\
+    result = supabase.table("timeline")\
         .delete()\
         .eq("id", event_id)\
         .eq("user_id", user.id)\
         .execute()
+    if not result.data:  # missing, or another user's row
+        raise HTTPException(status_code=404, detail="Event not found")
     return {"message": "Event deleted"}

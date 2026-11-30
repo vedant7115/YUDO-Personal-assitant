@@ -46,9 +46,11 @@ async def get_journal(user=Depends(get_current_user)):
 @router.delete("/{entry_id}")
 async def delete_journal_entry(entry_id: str, user=Depends(get_current_user)):
     """Delete a journal entry."""
-    supabase.table("journal")\
+    result = supabase.table("journal")\
         .delete()\
         .eq("id", entry_id)\
         .eq("user_id", user.id)\
         .execute()
+    if not result.data:  # missing, or another user's row
+        raise HTTPException(status_code=404, detail="Journal entry not found")
     return {"message": "Journal entry deleted"}
