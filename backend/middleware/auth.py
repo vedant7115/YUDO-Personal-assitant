@@ -5,10 +5,12 @@ from services.supabase_client import supabase
 security = HTTPBearer()
 
 
-async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security)):
+def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security)):
     """
     Validates the Supabase JWT and returns the authenticated user.
     Attach this as a FastAPI dependency on any protected route.
+    A plain `def` on purpose: get_user is a blocking HTTP call, and FastAPI runs
+    sync dependencies in its thread pool instead of on the event loop.
     """
     token = credentials.credentials
     try:

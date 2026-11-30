@@ -54,8 +54,8 @@ def test_storage_name_is_generated_and_display_name_is_safe():
 # ── through the API ───────────────────────────────────────────────────────────
 
 def test_upload_rejects_wrong_magic_bytes_before_any_storage(client, monkeypatch):
-    monkeypatch.setattr(documents_router, "ingest_document",
-                        lambda **k: pytest.fail("ingestion must not run for a rejected file"))
+    monkeypatch.setattr(documents_router, "create_pending_document",
+                        lambda *a, **k: pytest.fail("nothing may be stored for a rejected file"))
     r = client.post("/api/documents/upload-document", headers=AUTH,
                     files={"file": ("fake.pdf", b"MZ not a pdf", "application/pdf")})
     assert r.status_code == 422 and "not a valid PDF" in r.json()["detail"]

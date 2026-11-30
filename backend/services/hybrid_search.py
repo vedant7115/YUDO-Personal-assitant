@@ -1,4 +1,6 @@
+import asyncio
 import json
+import time
 import logging
 from typing import List, Dict, Any, Optional
 from services.supabase_client import supabase
@@ -7,6 +9,19 @@ from services import llm_router
 from prompts.rerank import RERANK_SYSTEM_PROMPT, build_rerank_user_prompt
 
 logger = logging.getLogger(__name__)
+
+RERANK_DEADLINE_S = 8.0  # re-ranking is optional: give up quickly and keep the search order
+
+
+def _search_rows(query: str, user_id: str, source_type: Optional[str], match_count: int) -> list:
+    res = supabase.rpc("hybrid_match_embeddings", {
+        "query_text": query,
+        "query_embedding": generate_embedding(query),
+        "match_count": match_count,
+        "p_user_id": user_id,
+        "p_source_type": source_type,
+    }).execute()
+    return res.data or []
 
 
 async def hybrid_search(
@@ -27,16 +42,9 @@ async def hybrid_search(
     Model:   FastEmbed bge-small-en-v1.5 for the query vector (local).
     Cost:    $0 (local embedding plus one Postgres RPC; no LLM call).
     """
-    query_embedding = generate_embedding(query)
     try:
-        res = supabase.rpc("hybrid_match_embeddings", {
-            "query_text": query,
-            "query_embedding": query_embedding,
-            "match_count": match_count,
-            "p_user_id": user_id,
-            "p_source_type": source_type,
-        }).execute()
-        rows = res.data or []
+        # Embedding (CPU) and the RPC (network) both block, so run them in a thread.
+        rows = await asyncio.to_thread(_search_rows, query, user_id, source_type, match_count)
     except Exception as e:
         logger.error(f"hybrid_match_embeddings RPC failed | user={user_id} | error={e}")
         return []
@@ -86,6 +94,7 @@ async def rerank_candidates(
         reply = await llm_router.complete(
             user_id=user_id, yudo_model=yudo_model, purpose="rerank", messages=messages,
             turn=f"Re-rank for: {query[:60]}", temperature=0.0,
+            deadline_at=time.monotonic() + RERANK_DEADLINE_S,
         )
         scores = _parse_scores(reply.content)
     except Exception as e:

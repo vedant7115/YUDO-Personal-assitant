@@ -13,7 +13,7 @@ class NoteRequest(BaseModel):
 
 
 @router.put("/{note_id}")
-async def edit_note(note_id: str, request: NoteRequest, user=Depends(get_current_user)):
+def edit_note(note_id: str, request: NoteRequest, user=Depends(get_current_user)):
     """Edit a note's text (re-embedded so search stays accurate)."""
     if not request.note.strip():
         raise HTTPException(status_code=400, detail="Note content is required")
@@ -24,7 +24,7 @@ async def edit_note(note_id: str, request: NoteRequest, user=Depends(get_current
 
 
 @router.delete("/{note_id}")
-async def remove_note(note_id: str, user=Depends(get_current_user)):
+def remove_note(note_id: str, user=Depends(get_current_user)):
     """Delete one of the user's notes."""
     try:
         delete_note(user.id, note_id)
@@ -34,7 +34,7 @@ async def remove_note(note_id: str, user=Depends(get_current_user)):
 
 
 @router.post("/add-note")
-async def add_note(request: NoteRequest, user=Depends(get_current_user)):
+def add_note(request: NoteRequest, user=Depends(get_current_user)):
     """
     Saves a personal note as an embedding.
     """
@@ -53,7 +53,7 @@ async def add_note(request: NoteRequest, user=Depends(get_current_user)):
     return {"message": "Note added successfully"}
 
 @router.get("/list-notes")
-async def list_notes(user=Depends(get_current_user)):
+def list_notes(user=Depends(get_current_user)):
     """
     Retrieve all notes for the current user.
     """

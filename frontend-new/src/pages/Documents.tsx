@@ -30,6 +30,15 @@ export function Documents() {
   const load = () => getDocuments().then(setDocs).catch((e) => { toast(e.message, 'error'); setDocs([]); });
   useEffect(() => { load(); }, []);
 
+  // Uploads are processed in the background: while any document is still
+  // 'pending', re-check every 3 seconds until it becomes searchable or failed.
+  const hasPending = !!docs?.some((d) => d.status === 'pending');
+  useEffect(() => {
+    if (!hasPending) return;
+    const timer = setInterval(() => { getDocuments().then(setDocs).catch(() => {}); }, 3000);
+    return () => clearInterval(timer);
+  }, [hasPending]);
+
   const closeUpload = () => {
     setUploadOpen(false);
     if (params.get('upload')) setParams({});
@@ -47,7 +56,7 @@ export function Documents() {
     setUploading(true);
     try {
       await uploadDocument(file, description.trim(), 'document');
-      toast(`"${file.name}" uploaded and searchable`);
+      toast(`"${file.name}" uploaded. It will be searchable in a few seconds.`);
       setFile(null);
       setDescription('');
       closeUpload();

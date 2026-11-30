@@ -19,7 +19,7 @@ class GoalUpdate(BaseModel):
 
 
 @router.post("")
-async def add_goal(request: GoalCreate, user=Depends(get_current_user)):
+def add_goal(request: GoalCreate, user=Depends(get_current_user)):
     """Create a new goal."""
     result = supabase.table("goals").insert({
         "user_id": user.id,
@@ -35,7 +35,7 @@ async def add_goal(request: GoalCreate, user=Depends(get_current_user)):
 
 
 @router.get("")
-async def get_goals(user=Depends(get_current_user)):
+def get_goals(user=Depends(get_current_user)):
     """Get all goals for the authenticated user."""
     result = supabase.table("goals")\
         .select("*")\
@@ -46,7 +46,7 @@ async def get_goals(user=Depends(get_current_user)):
 
 
 @router.put("/{goal_id}")
-async def update_goal_status(goal_id: str, request: GoalUpdate, user=Depends(get_current_user)):
+def update_goal_status(goal_id: str, request: GoalUpdate, user=Depends(get_current_user)):
     """Update the status of a goal."""
     result = supabase.table("goals")\
         .update({"status": request.status})\
@@ -59,7 +59,7 @@ async def update_goal_status(goal_id: str, request: GoalUpdate, user=Depends(get
 
 
 @router.delete("/{goal_id}")
-async def delete_goal(goal_id: str, user=Depends(get_current_user)):
+def delete_goal(goal_id: str, user=Depends(get_current_user)):
     """Delete a goal."""
     result = supabase.table("goals")\
         .delete()\

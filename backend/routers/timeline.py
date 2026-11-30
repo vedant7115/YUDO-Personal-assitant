@@ -15,7 +15,7 @@ class TimelineEventCreate(BaseModel):
 
 
 @router.post("")
-async def add_timeline_event(request: TimelineEventCreate, user=Depends(get_current_user)):
+def add_timeline_event(request: TimelineEventCreate, user=Depends(get_current_user)):
     """Add a life event to the user's timeline."""
     result = supabase.table("timeline").insert({
         "user_id": user.id,
@@ -30,7 +30,7 @@ async def add_timeline_event(request: TimelineEventCreate, user=Depends(get_curr
 
 
 @router.get("")
-async def get_timeline(user=Depends(get_current_user)):
+def get_timeline(user=Depends(get_current_user)):
     """Get all timeline events for the authenticated user, ordered by date."""
     result = supabase.table("timeline")\
         .select("*")\
@@ -41,7 +41,7 @@ async def get_timeline(user=Depends(get_current_user)):
 
 
 @router.delete("/{event_id}")
-async def delete_timeline_event(event_id: str, user=Depends(get_current_user)):
+def delete_timeline_event(event_id: str, user=Depends(get_current_user)):
     """Delete a timeline event."""
     result = supabase.table("timeline")\
         .delete()\

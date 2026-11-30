@@ -2,6 +2,7 @@
 Cost and latency log for every LLM call (table: agent_logs).
 services/llm_router.py calls log_agent_call after each request.
 """
+import asyncio
 import logging
 from typing import Any, Dict, List, Optional
 
@@ -17,6 +18,9 @@ logger = logging.getLogger(__name__)
 MODEL_PRICING_PER_1M = {
     "openai/gpt-oss-120b": {"input": 0.15, "output": 0.60},
     "openai/gpt-oss-20b": {"input": 0.075, "output": 0.30},
+    # Last-resort fallback; not on our price sheet yet, so it is costed at the
+    # 120b rate (an over-estimate rather than an under-estimate).
+    "qwen/qwen3.8-27b": {"input": 0.15, "output": 0.60},
 }
 
 DEFAULT_PRICING = {"input": 0.15, "output": 0.60}
@@ -64,6 +68,6 @@ async def log_agent_call(
         "error_message": error_message,
     }
     try:
-        supabase.table("agent_logs").insert(row).execute()
+        await asyncio.to_thread(lambda: supabase.table("agent_logs").insert(row).execute())
     except Exception as e:
         logger.error(f"agent_logs insert failed (run migration 0006?): {e}")

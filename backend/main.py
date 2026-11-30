@@ -1,3 +1,5 @@
+import os
+import time
 import uuid
 
 from fastapi import FastAPI, Request
@@ -11,9 +13,10 @@ load_dotenv()
 
 import logging
 
-# Send INFO logs from our own modules (services.*, routers.*) to the console.
-# uvicorn only configures its own loggers, so without this they are dropped.
-logging.basicConfig(level=logging.INFO, format="%(levelname)s:%(name)s: %(message)s")
+from services.logging_setup import request_id_var, setup_logging
+
+# JSON log lines on stdout, each tagged with the request id (services/logging_setup.py).
+setup_logging()
 
 # ── Routers ──────────────────────────────────────────────────────────────────
 from routers.chat import router as chat_router
@@ -34,7 +37,7 @@ from services.rate_limit import limiter
 app = FastAPI(
     title="YUDO Backend API",
     description="Personal AI Memory & Life Assistant – Python/FastAPI Backend",
-    version="2.0.0"
+    version="2.1.0"
 )
 
 # ── Rate limits (services/rate_limit.py) ──────────────────────────────────────
@@ -54,8 +57,12 @@ async def rate_limited_handler(request: Request, exc: RateLimitExceeded):
 @app.middleware("http")
 async def add_request_id(request: Request, call_next):
     """Give every request an id, return it in X-Request-ID, and use it in error replies."""
-    request.state.request_id = request.headers.get("x-request-id") or uuid.uuid4().hex[:12]
-    response = await call_next(request)
+    request.state.request_id = request.headers.get("x-request-id", "")[:64] or uuid.uuid4().hex[:12]
+    token = request_id_var.set(request.state.request_id)
+    try:
+        response = await call_next(request)
+    finally:
+        request_id_var.reset(token)
     response.headers["X-Request-ID"] = request.state.request_id
     return response
 
@@ -104,7 +111,13 @@ async def limit_reached_handler(request, exc: LimitReached):
     })
 
 
+APP_VERSION = "2.1.0"
+
+
 def get_git_commit_hash() -> str:
+    """Render sets RENDER_GIT_COMMIT; locally we ask git."""
+    if os.getenv("RENDER_GIT_COMMIT"):
+        return os.environ["RENDER_GIT_COMMIT"][:7]
     try:
         import subprocess
         res = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, check=True)
@@ -113,26 +126,45 @@ def get_git_commit_hash() -> str:
         return "unknown"
 
 
+COMMIT = get_git_commit_hash()
+
+
 @app.on_event("startup")
 async def startup_event():
-    import logging
     from services.llm_router import CHAT_MODEL, SMALL_MODEL
-    commit_hash = get_git_commit_hash()
-    logging.getLogger("uvicorn.info").info(
-        f"🚀 YUDO Backend booted | Commit: {commit_hash} | chat model: {CHAT_MODEL} | small model: {SMALL_MODEL}"
-    )
+    logging.getLogger("yudo").info("backend started", extra={"fields": {
+        "version": APP_VERSION, "commit": COMMIT, "chat_model": CHAT_MODEL, "small_model": SMALL_MODEL}})
 
 
 # ── Health Check ──────────────────────────────────────────────────────────────
 @app.get("/")
 def root():
-    return {"message": "YUDO Backend is running", "version": "2.0.0"}
+    return {"message": "YUDO Backend is running", "version": APP_VERSION}
+
+
+@app.get("/version")
+def version():
+    return {"version": APP_VERSION, "commit": COMMIT}
 
 
 @app.get("/health")
+@limiter.exempt
 def health():
-    return {"status": "healthy", "service": "YUDO FastAPI"}
-
+    """
+    Liveness + readiness: runs one tiny query against Supabase. Answers 503 if
+    the database cannot be reached, so Render (and uptime checks) see it.
+    """
+    from services.supabase_client import supabase
+    started = time.monotonic()
+    try:
+        supabase.table("profiles").select("user_id").limit(1).execute()
+        db, status_code = "ok", 200
+    except Exception:
+        logging.getLogger("yudo").error("health check: database unreachable", exc_info=True)
+        db, status_code = "unreachable", 503
+    body = {"status": "healthy" if status_code == 200 else "degraded", "database": db,
+            "db_latency_ms": int((time.monotonic() - started) * 1000), "version": APP_VERSION, "commit": COMMIT}
+    return JSONResponse(status_code=status_code, content=body)
 
 
 # ── Entry Point ───────────────────────────────────────────────────────────────

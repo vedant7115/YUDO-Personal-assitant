@@ -15,8 +15,10 @@ replies that recite the system prompt are replaced.
 
 The router (routers/chat.py) only passes the request in and the result out.
 """
+import asyncio
 import json
 import logging
+import time
 from datetime import date
 
 from prompts.agent import build_agent_system_prompt, build_data_message
@@ -34,7 +36,9 @@ MAX_TOOL_ROUNDS = 5          # safety cap on model -> tool -> model loops
 RERANK_MIN_CANDIDATES = 4    # with 3 or fewer snippets, send them all and skip the re-rank call
 SOURCE_MIN_RERANK = 5        # re-rank score (0-10) a snippet needs to be shown as a source
 SOURCE_MIN_SIMILARITY = 0.5  # used instead when re-ranking was skipped
-FALLBACK_ERROR = "I couldn't reach the AI service just now. Please try again."
+TURN_DEADLINE_S = 30.0       # the whole agent loop (all rounds) must finish within this
+FALLBACK_ERROR = ("I couldn't reach the AI service just now, so I haven't answered or changed anything. "
+                  "Please try again in a minute.")
 
 
 # ── Chat history (table: chat_messages, migration 0004) ──────────────────────
@@ -144,13 +148,14 @@ async def run_agent(messages: list[dict], user_id: str, query: str, yudo_model: 
     """
     allowed = agent_guard.allowed_tools(query)
     tools = tool_definitions(allowed)
+    deadline_at = time.monotonic() + TURN_DEADLINE_S
     for round_no in range(1, MAX_TOOL_ROUNDS + 1):
         try:
             reply = await llm_router.complete(
                 user_id=user_id, yudo_model=yudo_model, purpose="chat", messages=messages,
-                turn=query, iteration=round_no, tools=tools,
+                turn=query, iteration=round_no, tools=tools, deadline_at=deadline_at,
             )
-        except Exception as err:
+        except Exception as err:  # AllModelsFailed, or anything unexpected
             logger.warning(f"LLM error on round {round_no}: {err}")
             return FALLBACK_ERROR
 
@@ -168,7 +173,8 @@ async def run_agent(messages: list[dict], user_id: str, query: str, yudo_model: 
         })
         for c in calls:
             try:
-                result = run_tool_call(c.function.name, _parse_args(c.function.arguments), user_id, allowed, query)
+                result = await asyncio.to_thread(
+                    run_tool_call, c.function.name, _parse_args(c.function.arguments), user_id, allowed, query)
             except limits.LimitReached as limit_err:
                 result = {"error": limit_err.message}
             except Exception as tool_err:
@@ -206,18 +212,19 @@ async def answer(user, query: str) -> dict:
     Run one full chat turn for the signed-in user and return {answer, sources}.
     Raises limits.LimitReached (shown as HTTP 402) when today's chats are used up.
     """
-    profile = limits.check_chat(user.id)
+    # Database calls block, so they run in a thread; the event loop stays free.
+    profile = await asyncio.to_thread(limits.check_chat, user.id)
     yudo_model = get_plan(profile["plan"])["model"]
 
     snippets = await retrieve_memory(query, user.id, yudo_model)
-    history = load_history(user.id)
+    history = await asyncio.to_thread(load_history, user.id)
 
     messages = build_messages(_first_name(user), history, query, snippets)
 
     reply = await run_agent(messages, user.id, query, yudo_model)
     sources = [] if reply == FALLBACK_ERROR else to_sources(snippets)
 
-    save_message(user.id, "user", query)
+    await asyncio.to_thread(save_message, user.id, "user", query)
     if reply != FALLBACK_ERROR:
-        save_message(user.id, "assistant", reply, sources)
+        await asyncio.to_thread(save_message, user.id, "assistant", reply, sources)
     return {"answer": reply, "sources": sources}

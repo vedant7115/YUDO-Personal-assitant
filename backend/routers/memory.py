@@ -12,7 +12,7 @@ class MemoryRequest(BaseModel):
 
 
 @router.post("/add-memory")
-async def add_memory(request: MemoryRequest, user=Depends(get_current_user)):
+def add_memory(request: MemoryRequest, user=Depends(get_current_user)):
     """
     Stores a life event or memory as an embedding for later retrieval.
     e.g. "My Cisco course ends tomorrow" or "Friend's birthday is on the 12th"

@@ -1,6 +1,9 @@
 """
 Document ingestion pipeline: pending row -> storage -> text -> chunks -> embeddings -> processed.
 
+The router creates the 'pending' row and answers at once; process_document
+then runs as a background task and the UI polls the row's status.
+
 The router (routers/documents.py) only handles HTTP. Everything that touches
 Supabase or the embedding model for an upload lives here, in small steps.
 
@@ -10,6 +13,7 @@ it came from. A chunk without that link is never reported as "processed".
 """
 import io
 import logging
+import time
 
 import pdfplumber
 
@@ -146,31 +150,27 @@ def mark_failed(document_id: str, error: Exception) -> None:
         logger.error(f"Failed to mark document {document_id} as failed: {upd_err}")
 
 
-def ingest_document(user_id: str, filename: str, file_bytes: bytes,
-                    ext: str, mime_type: str, description: str) -> dict:
+def process_document(user_id: str, document_id: str, filename: str, file_bytes: bytes,
+                     ext: str, mime_type: str, description: str) -> None:
     """
-    Run the full upload pipeline and return a summary for the API response.
-    On any error after the pending row exists, that row is marked 'failed'
-    and the error is re-raised for the router to map to an HTTP status.
-    """
-    size_bytes = len(file_bytes)
-    document_id = create_pending_document(user_id, filename, description, size_bytes, mime_type)
+    The slow part of an upload, run as a FastAPI background task AFTER the
+    HTTP response (status 'pending') has been sent:
+    storage -> text -> chunks + embeddings -> status 'processed' (or 'failed').
+    Never raises: failures are recorded on the documents row for the UI to show.
 
+    Model: FastEmbed BAAI/bge-small-en-v1.5 (local), ~90 ms per chunk, $0.
+    """
+    started = time.monotonic()
     try:
         storage_path = upload_to_storage(user_id, ext, file_bytes, mime_type)
         text = extract_text(file_bytes, mime_type, filename)
         rows = build_chunk_rows(user_id, document_id, text, description)
         chunk_count = insert_chunks(rows, document_id)
-        mark_processed(document_id, storage_path, size_bytes)
+        mark_processed(document_id, storage_path, len(file_bytes))
     except Exception as err:
-        logger.error(f"Ingestion failed for {filename} (document_id={document_id}): {err}", exc_info=True)
+        logger.error(f"Ingestion failed | document_id={document_id}", exc_info=True)
         mark_failed(document_id, err)
-        raise
-
-    logger.info(f"Document ingested | document_id={document_id} | chunks={chunk_count} | file={filename}")
-    return {
-        "document_id": document_id,
-        "status": "processed",
-        "size_bytes": size_bytes,
-        "chunks": chunk_count,
-    }
+        return
+    logger.info("document processed", extra={"fields": {
+        "document_id": document_id, "chunks": chunk_count, "bytes": len(file_bytes),
+        "seconds": round(time.monotonic() - started, 2)}})
