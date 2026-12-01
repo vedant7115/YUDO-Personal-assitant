@@ -84,5 +84,17 @@ Honest limits:
 1. ~~Production: 0008, re-embed, 0009~~ done 2026-11-30.
 2. Test project: create `backend/.env.test` (template: `backend/.env.test.example`). If the old setup SQL was already run there, also run 0008 and then 0009 in the test project.
 
-## Phase 3: deploy
-Not started.
+## Phase 3: deploy (2026-12-01)
+
+| # | Item | Status | Where | Evidence |
+|---|------|--------|-------|----------|
+| 15 | Render config | **DONE (written)** | `render.yaml`: free plan, rootDir `backend`, model downloaded at build, one worker, `--proxy-headers`, `/health` check, secrets `sync: false` | YAML parses; the same start command was run locally on port 8010 (below). Not deployed yet. |
+| 15 | Vercel config | **DONE (written)** | `frontend-new/vercel.json`: SPA rewrite, security headers, asset caching | Production build with `VITE_API_URL` set: page loads, `/app/dashboard` redirects to `/login`, 0 console errors (`vite preview`, not Vercel itself) |
+| 15 | CORS locked down | **DONE** | `main.py::allowed_origins` reads `ALLOWED_ORIGINS`; default is the local Vite origins only; explicit methods and headers | `tests/test_cors.py` (4 tests). Prod-mode run: listed origins get 200 + allow-origin, `https://evil.example.com` gets 400 with no header |
+| 15 | Real client IP behind the proxy | **DONE** | uvicorn `--proxy-headers --forwarded-allow-ips="*"` | Prod-mode run: 122 requests with one `X-Forwarded-For` IP → 120 × 200, 2 × 429; a different IP → 200; `/health` stays exempt |
+| 15 | Missing frontend env shows an error | **DONE** | `frontend-new/src/lib/api.ts`, `lib/supabase.ts` log a clear console error in a production build without `VITE_*` values | lint 0 errors, tsc clean |
+| 15 | `docs/DEPLOYMENT.md` | **DONE** | rewritten: order of steps, env table, Supabase auth URLs, 11 live checks, free-tier limits, rollback, troubleshooting | — |
+| 16 | Deploy and verify live | **NOT BUILT** | owner creates the Render and Vercel projects | — |
+| 17 | PR to main | **NOT BUILT** | — | — |
+
+Prod-mode measurements (local, 2026-12-01): `/health` 200, DB 500 ms; idle memory 146 MB. Backend tests: 75 pass.

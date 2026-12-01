@@ -77,11 +77,11 @@ In 5 of 6 AFTER runs the model also told the user the document contained instruc
 
 | Item | Status |
 |---|---|
-| Backend on Render | **NOT BUILT.** No `render.yaml`, no Render service. |
-| Frontend on Vercel | **NOT BUILT.** No `vercel.json`, no Vercel project. |
+| Backend on Render | **PARTIAL.** `render.yaml` written and its start command tested locally (2026-12-01); no Render service yet. |
+| Frontend on Vercel | **PARTIAL.** `frontend-new/vercel.json` written; production build tested with `vite preview`; no Vercel project yet. |
 | Live URLs | **None.** |
-| CORS locked to the frontend domain | **NOT BUILT.** `backend/main.py:85` still has `allow_origins=["*"]`. |
-| `docs/DEPLOYMENT.md` | An old generic file ("Railway / Render", "Pinecone", "GoDaddy"). It does **not** describe the current setup. |
+| CORS locked to the frontend domain | **VERIFIED (code).** `main.py::allowed_origins` reads `ALLOWED_ORIGINS`; `tests/test_cors.py`; unknown origins get 400. The live Vercel URL still has to be set on Render. |
+| `docs/DEPLOYMENT.md` | **Rewritten 2026-12-01** with exact steps for this repo. |
 | Live checks: sign-up, upload, question, note save, signed link, rate limit | **None done on a deployed app.** |
 
 **What was verified against the production Supabase project** (from a local machine, read-only unless stated):
