@@ -6,9 +6,14 @@ YUDO stores a person's documents, notes, timeline events, goals, journal and
 daily habits, and answers questions about them through a chat agent that
 searches that data and can save new entries on request.
 
-> Status: working prototype under renovation. Live links are added once it is
-> deployed. What is verified and what is not is listed in
-> [YUDO_RENOVATION_REPORT.md](YUDO_RENOVATION_REPORT.md).
+**Live:** https://yudo-azure.vercel.app (frontend, Vercel) ·
+https://yudo-api.onrender.com/health (backend, Render free plan: the first
+request after 15 idle minutes takes 30-60 s while it wakes up).
+
+> What is verified and what is not is listed in
+> [YUDO_FINAL_REPORT.md](YUDO_FINAL_REPORT.md) and
+> [YUDO_RENOVATION_REPORT.md](YUDO_RENOVATION_REPORT.md). Deployment steps:
+> [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ## Architecture
 

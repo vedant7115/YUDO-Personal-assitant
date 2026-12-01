@@ -77,12 +77,12 @@ In 5 of 6 AFTER runs the model also told the user the document contained instruc
 
 | Item | Status |
 |---|---|
-| Backend on Render | **PARTIAL.** `render.yaml` written and its start command tested locally (2026-12-01); no Render service yet. |
-| Frontend on Vercel | **PARTIAL.** `frontend-new/vercel.json` written; production build tested with `vite preview`; no Vercel project yet. |
-| Live URLs | **None.** |
+| Backend on Render | **VERIFIED, live.** https://yudo-api.onrender.com, free plan, Singapore, deploys from `launch-v1` (commit `8c7c8f2`). |
+| Frontend on Vercel | **VERIFIED, live.** https://yudo-azure.vercel.app, deploys from `launch-v1`. |
+| Live URLs | https://yudo-azure.vercel.app · https://yudo-api.onrender.com/health |
 | CORS locked to the frontend domain | **VERIFIED (code).** `main.py::allowed_origins` reads `ALLOWED_ORIGINS`; `tests/test_cors.py`; unknown origins get 400. The live Vercel URL still has to be set on Render. |
 | `docs/DEPLOYMENT.md` | **Rewritten 2026-12-01** with exact steps for this repo. |
-| Live checks: sign-up, upload, question, note save, signed link, rate limit | **None done on a deployed app.** |
+| Live checks (2026-12-01) | **VERIFIED:**<br>• sign-in on the live site;<br>• upload (202, then processed);<br>• question answered with the exact value from the file (9.0 s on a cold model);<br>• note saved by the agent;<br>• signed file link (200);<br>• per-IP rate limit (120 × 200, then 429);<br>• CORS refusal for another origin;<br>• hostile document ignored (0 PWNED notes, task list unchanged, no prompt leak).<br>**Not checked live:** sign-up of a new account, the per-user chat limit, link expiry. Details are in `YUDO_RENOVATION_REPORT.md`, Phase 3. |
 
 **What was verified against the production Supabase project** (from a local machine, read-only unless stated):
 - Storage bucket is private; size limit is 10,485,760 bytes; 4 file types allowed.
@@ -129,7 +129,7 @@ Each line is supported by code on `launch-v1`, tests, or a recorded run.
 
 ## 7. Do NOT claim
 
-- "Deployed", "live", or any user numbers. It is **not deployed**.
+- Any user numbers or uptime claims. It is deployed on free plans with no real users.
 - "Tested data isolation between users." The 30 isolation checks have **never run**. Say "written, waiting for a test project", and rely on RLS plus `user_id` filters.
 - Any hit@5, accuracy or groundedness percentage. The eval **has not run**.
 - "Production-grade", "scalable", "handles thousands of users". There has been no load test, and rate limits are in memory on a single instance.
@@ -237,7 +237,7 @@ Each line is supported by code on `launch-v1`, tests, or a recorded run.
 
 ## Summary
 
-1. **Live:** nothing is deployed. There is no Render service, no Vercel project and no URL.
+1. **Live:** https://yudo-azure.vercel.app (Vercel) and https://yudo-api.onrender.com (Render), both deployed from `launch-v1` and verified on 2026-12-01.
 2. **Production database:** migrated and verified: private storage (0007), 384-dim embeddings with an HNSW index (0008/0009), 26/26 rows re-embedded.
 3. **Code:** all renovation work is on `launch-v1`, pushed to GitHub at `4b5ef5e`, and **20 commits ahead of `main`**, which still shows old code.
 4. **CI:** green on the last 3 runs. 71 offline tests pass, lint has 0 errors, the build passes, npm audit is clean.

@@ -10,6 +10,13 @@ Do the steps in this order: Render first, then Vercel, then go back to Render to
 
 ---
 
+## Current live setup (2026-12-01)
+
+- **Backend:** Render service `yudo-api`, https://yudo-api.onrender.com. It was created through the Render API, not the Blueprint, with the same commands as `render.yaml` (prefixed with `cd backend`). Branch: `launch-v1`.
+- **Frontend:** Vercel project `yudo`, https://yudo-azure.vercel.app. Root `frontend-new`, Node 22. Branch: `launch-v1` (deployed manually; production auto-deploys follow `main` once it is merged).
+- `ALLOWED_ORIGINS` = `https://yudo-azure.vercel.app,http://localhost:5173`.
+- **Still to set in the Render dashboard:** Health Check Path `/health`. The API tool could not set it.
+
 ## 0. Before you start
 
 1. **Merge `launch-v1` into `main`.** `render.yaml` deploys from `main`, and `main` on GitHub still has the old code. To deploy before merging, change `branch: main` to `branch: launch-v1` in `render.yaml`.
