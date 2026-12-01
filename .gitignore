@@ -32,3 +32,7 @@ Thumbs.db
 # Test project credentials (never commit)
 .env.test
 backend/.env.test
+
+# FastEmbed model cache (downloaded at build time on Render)
+.fastembed_cache/
+backend/.fastembed_cache/

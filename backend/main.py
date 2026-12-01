@@ -80,12 +80,25 @@ async def unexpected_error_handler(request: Request, exc: Exception):
 
 
 # ── CORS ──────────────────────────────────────────────────────────────────────
+# Only the listed frontends may call the API from a browser. In production set
+# ALLOWED_ORIGINS to the Vercel URL, e.g. "https://yudo.vercel.app" (comma-separated
+# for more than one). Without it, only the local Vite dev server is allowed.
+DEFAULT_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173"
+
+
+def allowed_origins() -> list[str]:
+    """Read ALLOWED_ORIGINS, drop blanks and trailing slashes (a browser never sends one)."""
+    raw = os.getenv("ALLOWED_ORIGINS") or DEFAULT_ORIGINS
+    return [origin.strip().rstrip("/") for origin in raw.split(",") if origin.strip()]
+
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=False,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=allowed_origins(),
+    allow_credentials=False,  # auth is a bearer token header, not cookies
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
+    expose_headers=["X-Request-ID"],
 )
 
 # ── Route Registration ────────────────────────────────────────────────────────

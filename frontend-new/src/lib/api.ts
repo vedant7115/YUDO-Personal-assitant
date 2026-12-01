@@ -3,6 +3,11 @@ import { supabase } from './supabase';
 // Backend base URL. Set VITE_API_URL in production (e.g. https://api.yudo.app/api).
 export const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000/api';
 
+// A production build without VITE_API_URL would silently call localhost. Say so loudly.
+if (import.meta.env.PROD && !import.meta.env.VITE_API_URL) {
+  console.error('VITE_API_URL is not set: API calls will go to localhost and fail. Set it in Vercel and redeploy.');
+}
+
 /** Thrown when the backend answers 402: a plan limit was reached. */
 export class LimitError extends Error {
   code: string;

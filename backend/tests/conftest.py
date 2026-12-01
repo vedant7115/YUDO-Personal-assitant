@@ -37,6 +37,7 @@ else:
     os.environ["GROQ_API_KEY"] = "gsk_test_dummy"
 
 os.environ["YUDO_TESTING"] = "1"
+os.environ["ALLOWED_ORIGINS"] = "http://localhost:5173,http://127.0.0.1:5173"  # CORS tests expect the dev default
 
 
 def pytest_ignore_collect(collection_path, config):
