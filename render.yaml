@@ -1,0 +1,38 @@
+# Render Blueprint for the YUDO backend (FastAPI).
+# Render dashboard -> New -> Blueprint -> pick this repo. Secrets marked
+# `sync: false` are asked for once in the dashboard and never stored in git.
+services:
+  - type: web
+    name: yudo-api
+    runtime: python
+    plan: free                 # 512 MB RAM; the app peaks at about 278 MB (measured)
+    region: singapore
+    rootDir: backend
+    branch: main
+    # Install, then download the embedding model now (about 130 MB) so the
+    # first user request does not wait for it.
+    buildCommand: >-
+      pip install -r requirements.txt &&
+      python -c "from fastembed import TextEmbedding; TextEmbedding('BAAI/bge-small-en-v1.5')"
+    # One worker on purpose: the rate limiter keeps its counters in memory.
+    # --proxy-headers so the rate limiter sees the real client IP, not Render's proxy.
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips="*"
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.6
+      - key: FASTEMBED_CACHE_PATH
+        value: /opt/render/project/src/backend/.fastembed_cache
+      - key: GROQ_MODEL
+        value: openai/gpt-oss-120b
+      - key: GROQ_SMALL_MODEL
+        value: openai/gpt-oss-20b
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: ALLOWED_ORIGINS        # e.g. https://yudo.vercel.app (no trailing slash)
+        sync: false

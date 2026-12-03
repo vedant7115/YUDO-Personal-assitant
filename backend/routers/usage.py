@@ -8,7 +8,7 @@ logger = logging.getLogger(__name__)
 
 
 @router.get("/summary")
-async def get_usage_summary(user=Depends(get_current_user)):
+def get_usage_summary(user=Depends(get_current_user)):
     """
     Returns aggregated agent usage summary for the current user:
     - total_calls: Total Groq API iterations called

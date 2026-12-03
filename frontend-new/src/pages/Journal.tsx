@@ -1,165 +1,133 @@
-import React, { useEffect, useState } from 'react';
-import { supabase } from '../lib/supabase';
+import { useEffect, useState, type FormEvent } from 'react';
+import { BookOpen, Plus, Trash2 } from 'lucide-react';
+import { addJournalEntry, deleteJournalEntry, getJournal, type JournalEntry, errorMessage } from '../lib/api';
+import { Card, PageHeader, Spinner, EmptyState, Badge } from '../components/ui/Card';
+import { Button } from '../components/ui/Button';
+import { Field, Input, Textarea } from '../components/ui/Field';
+import { Modal } from '../components/ui/Modal';
+import { useToast } from '../components/ui/toastContext';
+import { formatDate } from '../lib/format';
 
-const API = 'http://localhost:8000/api';
-
-async function authHeaders() {
-  const { data: { session } } = await supabase.auth.getSession();
-  return { Authorization: `Bearer ${session?.access_token}` };
-}
-
-interface JournalEntry {
-  id: string;
-  entry_text: string;
-  mood: string;
-  date: string;
-}
-
-const MOODS = [
-  { label: '😄', value: 'happy' },
-  { label: '😐', value: 'neutral' },
-  { label: '😔', value: 'sad' },
-  { label: '😤', value: 'stressed' },
-  { label: '🔥', value: 'motivated' },
-  { label: '😴', value: 'tired' },
-];
-
-const MOOD_COLORS: Record<string, string> = {
-  happy: '#22c55e',
-  neutral: '#6366f1',
-  sad: '#6b7280',
-  stressed: '#ef4444',
-  motivated: '#f97316',
-  tired: '#8b5cf6',
+const MOODS = ['happy', 'motivated', 'neutral', 'tired', 'stressed', 'sad'] as const;
+const MOOD_TONE: Record<string, 'success' | 'accent' | 'neutral' | 'warning' | 'danger'> = {
+  happy: 'success', motivated: 'accent', neutral: 'neutral', tired: 'warning', stressed: 'danger', sad: 'neutral',
 };
 
 export function Journal() {
-  const [entries, setEntries] = useState<JournalEntry[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [showForm, setShowForm] = useState(false);
+  const toast = useToast();
+  const [entries, setEntries] = useState<JournalEntry[] | null>(null);
+  const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ entry_text: '', mood: 'neutral', entry_date: '' });
   const [saving, setSaving] = useState(false);
+  const [toDelete, setToDelete] = useState<JournalEntry | null>(null);
 
-  const fetchEntries = async () => {
-    const headers = await authHeaders();
-    const res = await fetch(`${API}/journal`, { headers });
-    const data = await res.json();
-    setEntries(data.entries || []);
-    setLoading(false);
-  };
+  const load = () => getJournal().then(setEntries).catch((e) => { toast(errorMessage(e), 'error'); setEntries([]); });
+  useEffect(() => { load(); }, []);
 
-  useEffect(() => { fetchEntries(); }, []);
-
-  const handleSubmit = async (e: React.FormEvent) => {
+  const onSave = async (e: FormEvent) => {
     e.preventDefault();
     setSaving(true);
-    const headers = await authHeaders();
-    await fetch(`${API}/journal`, {
-      method: 'POST',
-      headers: { ...headers, 'Content-Type': 'application/json' },
-      body: JSON.stringify(form)
-    });
-    setForm({ entry_text: '', mood: 'neutral', entry_date: '' });
-    setShowForm(false);
-    await fetchEntries();
-    setSaving(false);
+    try {
+      await addJournalEntry(form.entry_text.trim(), form.mood, form.entry_date);
+      setForm({ entry_text: '', mood: 'neutral', entry_date: '' });
+      setOpen(false);
+      toast('Entry saved');
+      await load();
+    } catch (err) {
+      toast(errorMessage(err), 'error');
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const deleteEntry = async (id: string) => {
-    const headers = await authHeaders();
-    await fetch(`${API}/journal/${id}`, { method: 'DELETE', headers });
-    setEntries(prev => prev.filter(e => e.id !== id));
+  const onDelete = async () => {
+    if (!toDelete) return;
+    try {
+      await deleteJournalEntry(toDelete.id);
+      setEntries((prev) => prev?.filter((x) => x.id !== toDelete.id) || null);
+      toast('Entry deleted');
+    } catch (err) {
+      toast(errorMessage(err), 'error');
+    } finally {
+      setToDelete(null);
+    }
   };
-
-  const getMoodEmoji = (mood: string) => MOODS.find(m => m.value === mood)?.label || '😐';
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-white">Daily Journal</h1>
-          <p className="text-gray-400 mt-1">Your personal space to reflect and write</p>
+    <div>
+      <PageHeader
+        title="Journal"
+        description="A few lines a day. YUDO can spot patterns in your mood over time."
+        action={<Button icon={<Plus size={16} />} onClick={() => setOpen(true)}>New entry</Button>}
+      />
+
+      {entries === null ? (
+        <Spinner label="Loading journal" />
+      ) : entries.length === 0 ? (
+        <Card>
+          <EmptyState
+            icon={<BookOpen size={22} />}
+            title="Your journal is empty"
+            body="Write how today went. Even one sentence is enough."
+            action={<Button icon={<Plus size={16} />} onClick={() => setOpen(true)}>Write today's entry</Button>}
+          />
+        </Card>
+      ) : (
+        <div className="mx-auto max-w-3xl space-y-3">
+          {entries.map((en) => (
+            <Card key={en.id} className="group p-5">
+              <div className="mb-2 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-semibold text-ink">{formatDate(en.date, { weekday: 'long', day: 'numeric', month: 'long' })}</span>
+                  <Badge tone={MOOD_TONE[en.mood] || 'neutral'}>{en.mood}</Badge>
+                </div>
+                <button onClick={() => setToDelete(en)} className="rounded-md p-1.5 text-muted opacity-100 hover:bg-danger/10 hover:text-danger sm:opacity-0 sm:group-hover:opacity-100" aria-label="Delete entry">
+                  <Trash2 size={14} />
+                </button>
+              </div>
+              <p className="whitespace-pre-wrap text-sm leading-relaxed text-ink">{en.entry_text}</p>
+            </Card>
+          ))}
         </div>
-        <button onClick={() => setShowForm(!showForm)}
-          className="px-4 py-2 rounded-xl text-sm font-medium text-white"
-          style={{ background: 'linear-gradient(135deg, #6366f1, #8b5cf6)' }}>
-          + New Entry
-        </button>
-      </div>
+      )}
 
-      {showForm && (
-        <form onSubmit={handleSubmit} className="rounded-2xl p-6 space-y-4"
-          style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)' }}>
-          <textarea required
-            placeholder="What's on your mind today?"
-            value={form.entry_text}
-            onChange={e => setForm({ ...form, entry_text: e.target.value })}
-            rows={6}
-            className="w-full px-4 py-3 rounded-xl text-white text-sm resize-none"
-            style={{ background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.12)', outline: 'none' }} />
-
-          {/* Mood Selector */}
+      <Modal open={open} title="New journal entry" onClose={() => setOpen(false)}>
+        <form onSubmit={onSave} className="space-y-4">
+          <Field label="How did today go?">
+            <Textarea required rows={5} value={form.entry_text} onChange={(e) => setForm({ ...form, entry_text: e.target.value })} placeholder="Write freely…" />
+          </Field>
           <div>
-            <p className="text-gray-400 text-sm mb-2">How are you feeling?</p>
-            <div className="flex gap-3 flex-wrap">
-              {MOODS.map(m => (
-                <button key={m.value} type="button"
-                  onClick={() => setForm({ ...form, mood: m.value })}
-                  className="px-4 py-2 rounded-xl text-sm transition-all"
-                  style={{
-                    background: form.mood === m.value ? `${MOOD_COLORS[m.value]}30` : 'rgba(255,255,255,0.05)',
-                    border: `1px solid ${form.mood === m.value ? MOOD_COLORS[m.value] : 'rgba(255,255,255,0.1)'}`,
-                    color: form.mood === m.value ? MOOD_COLORS[m.value] : '#9ca3af'
-                  }}>
-                  {m.label} {m.value}
+            <span className="text-sm font-medium text-ink">Mood</span>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {MOODS.map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setForm({ ...form, mood: m })}
+                  className={`rounded-lg border px-3 py-1.5 text-sm capitalize transition-colors ${form.mood === m ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted hover:text-ink'}`}
+                >
+                  {m}
                 </button>
               ))}
             </div>
           </div>
-
-          <input type="date" value={form.entry_date}
-            onChange={e => setForm({ ...form, entry_date: e.target.value })}
-            className="px-4 py-2 rounded-xl text-white text-sm"
-            style={{ background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.12)', outline: 'none', colorScheme: 'dark' }} />
-
-          <button type="submit" disabled={saving}
-            className="px-6 py-2 rounded-xl text-sm font-semibold text-white"
-            style={{ background: 'linear-gradient(135deg, #6366f1, #8b5cf6)' }}>
-            {saving ? 'Saving...' : 'Save Entry'}
-          </button>
+          <Field label="Date" hint="Leave empty for today.">
+            <Input type="date" value={form.entry_date} onChange={(e) => setForm({ ...form, entry_date: e.target.value })} />
+          </Field>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="secondary" onClick={() => setOpen(false)}>Cancel</Button>
+            <Button type="submit" loading={saving}>Save entry</Button>
+          </div>
         </form>
-      )}
+      </Modal>
 
-      {loading ? <p className="text-gray-400">Loading journal...</p> :
-        entries.length === 0 ? (
-          <div className="text-center py-16 text-gray-500">
-            <p className="text-4xl mb-4">📖</p>
-            <p>No journal entries yet. Write your first one!</p>
-          </div>
-        ) : (
-          <div className="space-y-4">
-            {entries.map(entry => (
-              <div key={entry.id} className="rounded-2xl p-6"
-                style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)' }}>
-                <div className="flex justify-between items-start mb-3">
-                  <div className="flex items-center gap-3">
-                    <span className="text-2xl">{getMoodEmoji(entry.mood)}</span>
-                    <div>
-                      <p className="text-white text-sm font-medium capitalize" style={{ color: MOOD_COLORS[entry.mood] || '#6366f1' }}>
-                        {entry.mood}
-                      </p>
-                      <p className="text-gray-500 text-xs">
-                        {new Date(entry.date).toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
-                      </p>
-                    </div>
-                  </div>
-                  <button onClick={() => deleteEntry(entry.id)} className="text-gray-500 hover:text-red-400 text-xl">×</button>
-                </div>
-                <p className="text-gray-300 text-sm leading-relaxed whitespace-pre-wrap">{entry.entry_text}</p>
-              </div>
-            ))}
-          </div>
-        )}
+      <Modal open={!!toDelete} title="Delete entry?" onClose={() => setToDelete(null)}>
+        <p className="text-sm text-muted">This journal entry will be permanently removed.</p>
+        <div className="mt-6 flex justify-end gap-2">
+          <Button variant="secondary" onClick={() => setToDelete(null)}>Cancel</Button>
+          <Button variant="danger" icon={<Trash2 size={16} />} onClick={onDelete}>Delete</Button>
+        </div>
+      </Modal>
     </div>
   );
 }

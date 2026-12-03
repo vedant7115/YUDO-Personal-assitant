@@ -1,173 +1,148 @@
-import React, { useEffect, useState } from 'react';
-import { supabase } from '../lib/supabase';
+import { useEffect, useState, type FormEvent } from 'react';
+import { Target, Plus, Trash2 } from 'lucide-react';
+import { addGoal, deleteGoal, getGoals, updateGoalStatus, type Goal, type GoalStatus, errorMessage } from '../lib/api';
+import { Card, PageHeader, Spinner, EmptyState } from '../components/ui/Card';
+import { Button } from '../components/ui/Button';
+import { Field, Input, Textarea } from '../components/ui/Field';
+import { Modal } from '../components/ui/Modal';
+import { useToast } from '../components/ui/toastContext';
+import { formatDate, isPast } from '../lib/format';
 
-const API = 'http://localhost:8000/api';
-
-async function authHeaders() {
-  const { data: { session } } = await supabase.auth.getSession();
-  return { Authorization: `Bearer ${session?.access_token}` };
-}
-
-interface Goal {
-  id: string;
-  goal_title: string;
-  description: string;
-  status: 'pending' | 'in-progress' | 'completed';
-  deadline: string | null;
-  created_at: string;
-}
-
-const STATUS_COLORS: Record<string, string> = {
-  pending: 'rgba(234,179,8,0.2)',
-  'in-progress': 'rgba(59,130,246,0.2)',
-  completed: 'rgba(34,197,94,0.2)'
-};
-const STATUS_TEXT: Record<string, string> = {
-  pending: '#eab308',
-  'in-progress': '#3b82f6',
-  completed: '#22c55e'
-};
+const COLUMNS: { status: GoalStatus; label: string; dot: string }[] = [
+  { status: 'pending', label: 'To do', dot: 'bg-muted' },
+  { status: 'in-progress', label: 'In progress', dot: 'bg-warning' },
+  { status: 'completed', label: 'Done', dot: 'bg-success' },
+];
 
 export function Goals() {
-  const [goals, setGoals] = useState<Goal[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [showForm, setShowForm] = useState(false);
+  const toast = useToast();
+  const [goals, setGoals] = useState<Goal[] | null>(null);
+  const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ goal_title: '', description: '', deadline: '' });
-  const [adding, setAdding] = useState(false);
+  const [saving, setSaving] = useState(false);
 
-  const fetchGoals = async () => {
-    const headers = await authHeaders();
-    const res = await fetch(`${API}/goals`, { headers });
-    const data = await res.json();
-    setGoals(data.goals || []);
-    setLoading(false);
-  };
+  const load = () => getGoals().then(setGoals).catch((e) => { toast(errorMessage(e), 'error'); setGoals([]); });
+  useEffect(() => { load(); }, []);
 
-  useEffect(() => { fetchGoals(); }, []);
-
-  const handleAdd = async (e: React.FormEvent) => {
+  const onAdd = async (e: FormEvent) => {
     e.preventDefault();
-    setAdding(true);
-    const headers = await authHeaders();
-    await fetch(`${API}/goals`, {
-      method: 'POST',
-      headers: { ...headers, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...form, deadline: form.deadline || null })
-    });
-    setForm({ goal_title: '', description: '', deadline: '' });
-    setShowForm(false);
-    await fetchGoals();
-    setAdding(false);
+    setSaving(true);
+    try {
+      await addGoal(form.goal_title.trim(), form.description.trim(), form.deadline || null);
+      setForm({ goal_title: '', description: '', deadline: '' });
+      setOpen(false);
+      toast('Goal added');
+      await load();
+    } catch (err) {
+      toast(errorMessage(err), 'error');
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const updateStatus = async (id: string, status: string) => {
-    const headers = await authHeaders();
-    await fetch(`${API}/goals/${id}`, {
-      method: 'PUT',
-      headers: { ...headers, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status })
-    });
-    setGoals(prev => prev.map(g => g.id === id ? { ...g, status: status as Goal['status'] } : g));
+  const setStatus = async (goal: Goal, status: GoalStatus) => {
+    const previous = goal.status;
+    setGoals((prev) => prev?.map((g) => (g.id === goal.id ? { ...g, status } : g)) || null);
+    try {
+      await updateGoalStatus(goal.id, status);
+    } catch (err) {
+      setGoals((prev) => prev?.map((g) => (g.id === goal.id ? { ...g, status: previous } : g)) || null);
+      toast(errorMessage(err), 'error');
+    }
   };
 
-  const deleteGoal = async (id: string) => {
-    const headers = await authHeaders();
-    await fetch(`${API}/goals/${id}`, { method: 'DELETE', headers });
-    setGoals(prev => prev.filter(g => g.id !== id));
-  };
-
-  const counts = {
-    pending: goals.filter(g => g.status === 'pending').length,
-    'in-progress': goals.filter(g => g.status === 'in-progress').length,
-    completed: goals.filter(g => g.status === 'completed').length,
+  const onDelete = async (goal: Goal) => {
+    try {
+      await deleteGoal(goal.id);
+      setGoals((prev) => prev?.filter((g) => g.id !== goal.id) || null);
+      toast('Goal removed');
+    } catch (err) {
+      toast(errorMessage(err), 'error');
+    }
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-white">Goals Tracker</h1>
-          <p className="text-gray-400 mt-1">Track your ambitions and progress</p>
+    <div>
+      <PageHeader
+        title="Goals"
+        description="What you're working towards, and how far you've got."
+        action={<Button icon={<Plus size={16} />} onClick={() => setOpen(true)}>Add goal</Button>}
+      />
+
+      {goals === null ? (
+        <Spinner label="Loading goals" />
+      ) : goals.length === 0 ? (
+        <Card>
+          <EmptyState
+            icon={<Target size={22} />}
+            title="No goals yet"
+            body="Add one here, or tell YUDO: “Goal: finish the EPAM course by 30 November”."
+            action={<Button icon={<Plus size={16} />} onClick={() => setOpen(true)}>Add your first goal</Button>}
+          />
+        </Card>
+      ) : (
+        <div className="grid gap-4 md:grid-cols-3">
+          {COLUMNS.map((col) => {
+            const items = goals.filter((g) => g.status === col.status);
+            return (
+              <section key={col.status}>
+                <div className="mb-3 flex items-center gap-2 px-1">
+                  <span className={`h-2 w-2 rounded-full ${col.dot}`} />
+                  <h2 className="text-sm font-semibold text-ink">{col.label}</h2>
+                  <span className="text-sm text-muted">{items.length}</span>
+                </div>
+                <div className="space-y-3">
+                  {items.map((g) => (
+                    <Card key={g.id} className="group p-4">
+                      <div className="flex items-start justify-between gap-2">
+                        <p className={`text-sm font-semibold ${g.status === 'completed' ? 'text-muted line-through' : 'text-ink'}`}>{g.goal_title}</p>
+                        <button onClick={() => onDelete(g)} className="rounded-md p-1 text-muted opacity-100 hover:bg-danger/10 hover:text-danger sm:opacity-0 sm:group-hover:opacity-100" aria-label={`Delete ${g.goal_title}`}>
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                      {g.description && <p className="mt-1 text-sm text-muted">{g.description}</p>}
+                      <div className="mt-3 flex items-center justify-between gap-2">
+                        {g.deadline ? (
+                          <span className={`text-xs ${isPast(g.deadline) && g.status !== 'completed' ? 'text-danger' : 'text-muted'}`}>
+                            Due {formatDate(g.deadline)}
+                          </span>
+                        ) : <span />}
+                        <select
+                          value={g.status}
+                          onChange={(e) => setStatus(g, e.target.value as GoalStatus)}
+                          className="rounded-md border border-line bg-surface px-2 py-1 text-xs text-ink focus:border-accent focus:outline-none"
+                          aria-label="Status"
+                        >
+                          {COLUMNS.map((c) => <option key={c.status} value={c.status}>{c.label}</option>)}
+                        </select>
+                      </div>
+                    </Card>
+                  ))}
+                  {items.length === 0 && <p className="rounded-card border border-dashed border-line px-4 py-6 text-center text-xs text-muted">Nothing here</p>}
+                </div>
+              </section>
+            );
+          })}
         </div>
-        <button onClick={() => setShowForm(!showForm)}
-          className="px-4 py-2 rounded-xl text-sm font-medium text-white"
-          style={{ background: 'linear-gradient(135deg, #6366f1, #8b5cf6)' }}>
-          + Add Goal
-        </button>
-      </div>
-
-      {/* Stats Bar */}
-      <div className="grid grid-cols-3 gap-4">
-        {(['pending', 'in-progress', 'completed'] as const).map(s => (
-          <div key={s} className="rounded-2xl p-4 text-center"
-            style={{ background: STATUS_COLORS[s], border: `1px solid ${STATUS_TEXT[s]}30` }}>
-            <p className="text-2xl font-bold" style={{ color: STATUS_TEXT[s] }}>{counts[s]}</p>
-            <p className="text-sm text-gray-400 capitalize mt-1">{s}</p>
-          </div>
-        ))}
-      </div>
-
-      {showForm && (
-        <form onSubmit={handleAdd} className="rounded-2xl p-6 space-y-4"
-          style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)' }}>
-          <input required placeholder="Goal Title"
-            value={form.goal_title} onChange={e => setForm({ ...form, goal_title: e.target.value })}
-            className="w-full px-4 py-3 rounded-xl text-white text-sm"
-            style={{ background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.12)', outline: 'none' }} />
-          <textarea placeholder="Description (optional)" value={form.description}
-            onChange={e => setForm({ ...form, description: e.target.value })} rows={2}
-            className="w-full px-4 py-3 rounded-xl text-white text-sm resize-none"
-            style={{ background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.12)', outline: 'none' }} />
-          <input type="date" value={form.deadline}
-            onChange={e => setForm({ ...form, deadline: e.target.value })}
-            placeholder="Deadline (optional)"
-            className="w-full px-4 py-3 rounded-xl text-white text-sm"
-            style={{ background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.12)', outline: 'none', colorScheme: 'dark' }} />
-          <button type="submit" disabled={adding}
-            className="px-6 py-2 rounded-xl text-sm font-semibold text-white"
-            style={{ background: 'linear-gradient(135deg, #6366f1, #8b5cf6)' }}>
-            {adding ? 'Saving...' : 'Save Goal'}
-          </button>
-        </form>
       )}
 
-      {loading ? <p className="text-gray-400">Loading goals...</p> :
-        goals.length === 0 ? (
-          <div className="text-center py-16 text-gray-500">
-            <p className="text-4xl mb-4">🎯</p>
-            <p>No goals yet. Set your first goal!</p>
+      <Modal open={open} title="Add a goal" onClose={() => setOpen(false)}>
+        <form onSubmit={onAdd} className="space-y-4">
+          <Field label="Goal">
+            <Input required value={form.goal_title} onChange={(e) => setForm({ ...form, goal_title: e.target.value })} placeholder="e.g. Solve 100 DSA problems" />
+          </Field>
+          <Field label="Deadline (optional)">
+            <Input type="date" value={form.deadline} onChange={(e) => setForm({ ...form, deadline: e.target.value })} />
+          </Field>
+          <Field label="Notes (optional)">
+            <Textarea rows={3} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+          </Field>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="secondary" onClick={() => setOpen(false)}>Cancel</Button>
+            <Button type="submit" loading={saving}>Add goal</Button>
           </div>
-        ) : (
-          <div className="space-y-3">
-            {goals.map(goal => (
-              <div key={goal.id} className="rounded-2xl p-5"
-                style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)' }}>
-                <div className="flex justify-between items-start gap-4">
-                  <div className="flex-1">
-                    <h3 className="text-white font-semibold">{goal.goal_title}</h3>
-                    {goal.description && <p className="text-gray-400 text-sm mt-1">{goal.description}</p>}
-                    {goal.deadline && (
-                      <p className="text-gray-500 text-xs mt-2">
-                        Deadline: {new Date(goal.deadline).toLocaleDateString()}
-                      </p>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <select value={goal.status}
-                      onChange={e => updateStatus(goal.id, e.target.value)}
-                      className="text-xs px-3 py-1 rounded-lg border-0 cursor-pointer"
-                      style={{ background: STATUS_COLORS[goal.status], color: STATUS_TEXT[goal.status], colorScheme: 'dark' }}>
-                      <option value="pending">Pending</option>
-                      <option value="in-progress">In Progress</option>
-                      <option value="completed">Completed</option>
-                    </select>
-                    <button onClick={() => deleteGoal(goal.id)} className="text-gray-500 hover:text-red-400 text-xl">×</button>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
+        </form>
+      </Modal>
     </div>
   );
 }

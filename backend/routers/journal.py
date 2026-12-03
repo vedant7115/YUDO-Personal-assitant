@@ -15,7 +15,7 @@ class JournalEntry(BaseModel):
 
 
 @router.post("")
-async def add_journal_entry(request: JournalEntry, user=Depends(get_current_user)):
+def add_journal_entry(request: JournalEntry, user=Depends(get_current_user)):
     """Add a new journal entry."""
     from datetime import date as today_date
     entry_date = str(request.entry_date) if request.entry_date else str(today_date.today())
@@ -33,7 +33,7 @@ async def add_journal_entry(request: JournalEntry, user=Depends(get_current_user
 
 
 @router.get("")
-async def get_journal(user=Depends(get_current_user)):
+def get_journal(user=Depends(get_current_user)):
     """Get all journal entries for the authenticated user, most recent first."""
     result = supabase.table("journal")\
         .select("*")\
@@ -44,11 +44,13 @@ async def get_journal(user=Depends(get_current_user)):
 
 
 @router.delete("/{entry_id}")
-async def delete_journal_entry(entry_id: str, user=Depends(get_current_user)):
+def delete_journal_entry(entry_id: str, user=Depends(get_current_user)):
     """Delete a journal entry."""
-    supabase.table("journal")\
+    result = supabase.table("journal")\
         .delete()\
         .eq("id", entry_id)\
         .eq("user_id", user.id)\
         .execute()
+    if not result.data:  # missing, or another user's row
+        raise HTTPException(status_code=404, detail="Journal entry not found")
     return {"message": "Journal entry deleted"}

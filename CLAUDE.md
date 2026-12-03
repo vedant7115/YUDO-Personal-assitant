@@ -23,6 +23,9 @@ Stack: FastAPI, Supabase (Postgres, pgvector, Auth, Storage, RLS), Groq
    NOTIFY pgrst, 'reload schema';
 
 ## Workflow
+- Start every session by reading docs/MASTER_PLAN.md: it holds the product goal,
+  the status board, the next phase and how to verify it. Update its status board
+  when a task is finished.
 - Plan first, wait for approval, then implement.
 - After each phase, append to docs/DECISIONS.md: what, why, trade-offs,
   and a 60-second interview explanation.

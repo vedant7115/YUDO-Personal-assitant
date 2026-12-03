@@ -1,49 +1,27 @@
+import asyncio
 import json
 import time
 import logging
 from typing import List, Dict, Any, Optional
 from services.supabase_client import supabase
-from services.gemini_service import generate_embedding, groq_client, GROQ_MODEL
-from services.cost_tracker import log_agent_call
+from services.embeddings import generate_embedding
+from services import llm_router
+from prompts.rerank import RERANK_SYSTEM_PROMPT, build_rerank_user_prompt
 
 logger = logging.getLogger(__name__)
 
+RERANK_DEADLINE_S = 8.0  # re-ranking is optional: give up quickly and keep the search order
 
-def reciprocal_rank_fusion(
-    semantic_results: List[Dict[str, Any]],
-    keyword_results: List[Dict[str, Any]],
-    k: int = 60,
-    top_n: int = 10
-) -> List[Dict[str, Any]]:
-    """
-    Combines semantic and keyword search result rankings using Reciprocal Rank Fusion (RRF).
-    RRF Score = 1 / (k + rank)
-    """
-    scores: Dict[str, float] = {}
-    doc_map: Dict[str, Dict[str, Any]] = {}
 
-    # Score semantic results
-    for rank, doc in enumerate(semantic_results):
-        doc_id = doc.get("id") or doc.get("content")
-        doc_map[doc_id] = doc
-        scores[doc_id] = scores.get(doc_id, 0.0) + (1.0 / (k + rank + 1))
-
-    # Score keyword results
-    for rank, doc in enumerate(keyword_results):
-        doc_id = doc.get("id") or doc.get("content")
-        if doc_id not in doc_map:
-            doc_map[doc_id] = doc
-        scores[doc_id] = scores.get(doc_id, 0.0) + (1.0 / (k + rank + 1))
-
-    # Sort documents by accumulated RRF score descending
-    sorted_doc_ids = sorted(scores.keys(), key=lambda did: scores[did], reverse=True)
-    fused_results = []
-    for did in sorted_doc_ids[:top_n]:
-        item = dict(doc_map[did])
-        item["rrf_score"] = round(scores[did], 6)
-        fused_results.append(item)
-
-    return fused_results
+def _search_rows(query: str, user_id: str, source_type: Optional[str], match_count: int) -> list:
+    res = supabase.rpc("hybrid_match_embeddings", {
+        "query_text": query,
+        "query_embedding": generate_embedding(query),
+        "match_count": match_count,
+        "p_user_id": user_id,
+        "p_source_type": source_type,
+    }).execute()
+    return res.data or []
 
 
 async def hybrid_search(
@@ -53,144 +31,81 @@ async def hybrid_search(
     match_count: int = 8
 ) -> List[Dict[str, Any]]:
     """
-    Performs hybrid search:
-    1. Vector semantic search (768-dim embedding via pgvector match_embeddings RPC)
-    2. Full-text / Keyword search across chunk content
-    3. Merges result sets via Reciprocal Rank Fusion (RRF)
+    Retrieve the user's most relevant chunks via the hybrid_match_embeddings RPC
+    (migration 0002). Postgres runs both searches and fuses them in one query:
+      - semantic: pgvector cosine similarity on the 384-dim embedding (weight 0.7)
+      - keyword:  full-text search on the generated `fts` tsvector column (weight 0.3)
+
+    Inputs:  query text, user_id (every row is filtered by it), optional source_type.
+    Outputs: up to match_count rows: id, document_id, content, source_type,
+             file_url, context, similarity.
+    Model:   FastEmbed bge-small-en-v1.5 for the query vector (local).
+    Cost:    $0 (local embedding plus one Postgres RPC; no LLM call).
     """
-    # 1. Semantic Search
-    query_embedding = generate_embedding(query)
     try:
-        sem_res = supabase.rpc("match_embeddings", {
-            "query_embedding": query_embedding,
-            "match_threshold": 0.25,
-            "match_count": match_count * 2,
-            "p_user_id": user_id,
-            "p_source_type": source_type
-        }).execute()
-        semantic_matches = sem_res.data or []
+        # Embedding (CPU) and the RPC (network) both block, so run them in a thread.
+        rows = await asyncio.to_thread(_search_rows, query, user_id, source_type, match_count)
     except Exception as e:
-        logger.warning(f"Semantic match_embeddings error: {e}")
-        semantic_matches = []
+        logger.error(f"hybrid_match_embeddings RPC failed | user={user_id} | error={e}")
+        return []
 
-    # 2. Keyword Search
-    keyword_matches = []
-    try:
-        # Split query into keywords (ignoring short stopwords)
-        keywords = [w.strip() for w in query.split() if len(w.strip()) > 2]
-        if keywords:
-            # Query embeddings content for keywords
-            kw_query = supabase.table("embeddings") \
-                .select("id, content, source_type, file_url, context, created_at") \
-                .eq("user_id", user_id)
-            if source_type:
-                kw_query = kw_query.eq("source_type", source_type)
-            
-            # Use ILIKE filter for primary keyword match
-            primary_term = keywords[0]
-            kw_res = kw_query.ilike("content", f"%{primary_term}%").limit(match_count * 2).execute()
-            keyword_matches = kw_res.data or []
-    except Exception as e:
-        logger.warning(f"Keyword search error: {e}")
-        keyword_matches = []
+    logger.info(
+        f"hybrid_match_embeddings called | user={user_id} | source={source_type or 'all'} "
+        f"| results={len(rows)} | top_doc_ids={[r.get('document_id') for r in rows[:3]]}"
+    )
+    return rows
 
-    # 3. Reciprocal Rank Fusion
-    fused = reciprocal_rank_fusion(semantic_matches, keyword_matches, top_n=match_count)
-    return fused
+
+def _parse_scores(raw: str) -> list:
+    """Pull the scores list out of the model's JSON reply (it may be wrapped in ``` fences)."""
+    text = (raw or "{}").strip()
+    if "```" in text:
+        text = text.split("```")[1].removeprefix("json").strip()
+    return json.loads(text).get("scores", [])
 
 
 async def rerank_candidates(
     query: str,
     candidates: List[Dict[str, Any]],
     user_id: str,
-    top_k: int = 5
+    top_k: int = 5,
+    yudo_model: str = "lite",
 ) -> List[Dict[str, Any]]:
     """
-    Lightweight re-ranking step using Groq (GROQ_MODEL).
-    Scores candidates 0-10, logs cost & latency to agent_logs,
-    and returns top_k most relevant snippets.
-    """
-    if not candidates:
-        return []
+    Ask the LLM to score each candidate 0-10 for relevance and keep the top_k.
 
-    # If only 1 candidate, no need for full LLM re-ranking
+    Inputs:  query, candidates from hybrid_search, user_id (for logging), top_k,
+             yudo_model ("lite" | "core": decides which real model scores).
+    Outputs: top_k candidates sorted by rerank_score; on any error, falls back
+             to the search order (candidates[:top_k]).
+    Model:   via llm_router, purpose "rerank": openai/gpt-oss-20b on Lite,
+             openai/gpt-oss-120b on Core.
+    Cost:    ~600-900 input + ~150 output tokens, about $0.0001 per call;
+             logged to agent_logs with tokens, cost and latency.
+    """
     if len(candidates) <= 1:
         return candidates
 
-    snippets_prompt = "\n".join(
-        f"[{i+1}] {c.get('content', '')[:300]}" for i, c in enumerate(candidates)
-    )
-
-    system_prompt = (
-        "You are an AI relevance re-ranker. Given a user query and candidate document snippets, "
-        "score the relevance of each snippet to answering the query on a scale of 0 to 10 (10 = directly answers, 0 = irrelevant). "
-        "Respond ONLY with a JSON object in this format: {\"scores\": [score_1, score_2, ...]}"
-    )
-
-    prompt = f"Query: {query}\n\nCandidate Snippets:\n{snippets_prompt}"
-
-    start_time = time.time()
+    messages = [
+        {"role": "system", "content": RERANK_SYSTEM_PROMPT},
+        {"role": "user", "content": build_rerank_user_prompt(query, [c.get("content", "") for c in candidates])},
+    ]
     try:
-        response = groq_client.chat.completions.create(
-            model=GROQ_MODEL,
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": prompt}
-            ],
-            temperature=0.0
+        reply = await llm_router.complete(
+            user_id=user_id, yudo_model=yudo_model, purpose="rerank", messages=messages,
+            turn=f"Re-rank for: {query[:60]}", temperature=0.0,
+            deadline_at=time.monotonic() + RERANK_DEADLINE_S,
         )
-        latency_ms = int((time.time() - start_time) * 1000)
-
-        usage = getattr(response, "usage", None)
-        in_tokens = getattr(usage, "prompt_tokens", 0) if usage else 0
-        out_tokens = getattr(usage, "completion_tokens", 0) if usage else 0
-
-        # Parse scores
-        raw_content = response.choices[0].message.content or "{}"
-        clean_content = raw_content.strip()
-        if "```json" in clean_content:
-            clean_content = clean_content.split("```json")[1].split("```")[0].strip()
-        elif "```" in clean_content:
-            clean_content = clean_content.split("```")[1].split("```")[0].strip()
-
-        parsed = json.loads(clean_content)
-        scores = parsed.get("scores", [])
-
-        # Log re-rank step to agent_logs
-        await log_agent_call(
-            user_id=user_id,
-            conversation_turn=f"Re-rank for: {query[:60]}",
-            iteration=1,
-            model=GROQ_MODEL,
-            latency_ms=latency_ms,
-            status="success",
-            tools_called=[{"name": "rerank", "arguments": {"candidates_count": len(candidates), "top_k": top_k}}],
-            input_tokens=in_tokens,
-            output_tokens=out_tokens
-        )
-
-        # Attach scores to candidates and sort
-        scored_candidates = []
-        for idx, cand in enumerate(candidates):
-            score = float(scores[idx]) if idx < len(scores) else 0.0
-            cand_copy = dict(cand)
-            cand_copy["rerank_score"] = score
-            scored_candidates.append(cand_copy)
-
-        scored_candidates.sort(key=lambda x: x.get("rerank_score", 0.0), reverse=True)
-        return scored_candidates[:top_k]
-
+        scores = _parse_scores(reply.content)
     except Exception as e:
-        latency_ms = int((time.time() - start_time) * 1000)
-        logger.warning(f"Re-ranking failed, falling back to RRF order: {e}")
-        # Log failure to agent_logs
-        await log_agent_call(
-            user_id=user_id,
-            conversation_turn=f"Re-rank for: {query[:60]}",
-            iteration=1,
-            model=GROQ_MODEL,
-            latency_ms=latency_ms,
-            status="error",
-            error_message=str(e)
-        )
+        logger.warning(f"Re-ranking failed, keeping the search order: {e}")
         return candidates[:top_k]
+
+    scored = []
+    for index, candidate in enumerate(candidates):
+        score = float(scores[index]) if index < len(scores) else 0.0
+        scored.append({**candidate, "rerank_score": score})
+    scored.sort(key=lambda c: c["rerank_score"], reverse=True)
+    return scored[:top_k]
+
+

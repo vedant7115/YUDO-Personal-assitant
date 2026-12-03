@@ -170,7 +170,7 @@ export function Landing() {
           
           <div className="hidden md:flex items-center gap-8 text-sm font-label text-white/50">
             <a href="#why-yudo" className="relative hover:text-white transition-colors after:absolute after:bottom-[-4px] after:left-0 after:w-0 after:h-px after:bg-purple-500 after:transition-all hover:after:w-full">Why YUDO</a>
-            <a href="#features" className="relative hover:text-white transition-colors after:absolute after:bottom-[-4px] after:left-0 after:w-0 after:h-px after:bg-purple-500 after:transition-all hover:after:w-full">Architecture</a>
+            <a href="#how-it-works" className="relative hover:text-white transition-colors after:absolute after:bottom-[-4px] after:left-0 after:w-0 after:h-px after:bg-purple-500 after:transition-all hover:after:w-full">How it works</a>
             <a href="#developer" className="relative hover:text-white transition-colors after:absolute after:bottom-[-4px] after:left-0 after:w-0 after:h-px after:bg-purple-500 after:transition-all hover:after:w-full">Developer</a>
           </div>
 
@@ -195,7 +195,7 @@ export function Landing() {
           <div className="hero-text mb-6 inline-flex items-center gap-2 px-4 py-1.5 rounded-full border border-white/10 bg-black/40 backdrop-blur-md shadow-[0_0_15px_rgba(168,85,247,0.15)]">
             <Brain size={14} className="text-purple-400" />
             <span className="font-label text-xs tracking-widest uppercase text-white/90 font-medium">
-              V1.0 Intelligence Core
+              Public beta
             </span>
           </div>
           
@@ -217,9 +217,9 @@ export function Landing() {
               Get Started Free
             </Link>
             
-            <button className="w-full sm:w-auto px-9 py-4.5 rounded-full bg-black/40 border border-white/20 text-white font-headline font-medium hover:bg-white/10 hover:border-white/40 hover:shadow-[0_0_20px_rgba(255,255,255,0.1)] backdrop-blur-xl transition-all duration-300 flex items-center justify-center gap-2 group">
-              <Play size={18} className="text-white group-hover:text-purple-400 transition-colors" /> Watch Demo
-            </button>
+            <a href="#how-it-works" className="w-full sm:w-auto px-9 py-4.5 rounded-full bg-black/40 border border-white/20 text-white font-headline font-medium hover:bg-white/10 hover:border-white/40 hover:shadow-[0_0_20px_rgba(255,255,255,0.1)] backdrop-blur-xl transition-all duration-300 flex items-center justify-center gap-2 group">
+              <Play size={18} className="text-white group-hover:text-purple-400 transition-colors" /> See how it works
+            </a>
           </div>
         </div>
 
@@ -237,7 +237,7 @@ export function Landing() {
                </div>
                <div>
                  <p className="font-headline font-bold text-sm text-white">Document Vault</p>
-                 <p className="font-label text-xs text-white/50">Stored securely</p>
+                 <p className="font-label text-xs text-white/50">Ask for any file in plain words</p>
                </div>
             </div>
 
@@ -247,7 +247,7 @@ export function Landing() {
                </div>
                <div>
                  <p className="font-headline font-bold text-sm text-white">Smart Notes</p>
-                 <p className="font-label text-xs text-white/50">Semantic Math Ready</p>
+                 <p className="font-label text-xs text-white/50">Does the maths for you</p>
                </div>
             </div>
 
@@ -256,8 +256,8 @@ export function Landing() {
                  <Brain size={24} />
                </div>
                <div>
-                 <p className="font-headline font-bold text-sm text-white">Neural Memorizer</p>
-                 <p className="font-label text-xs text-white/50">Context Synced</p>
+                 <p className="font-headline font-bold text-sm text-white">Timeline &amp; Goals</p>
+                 <p className="font-label text-xs text-white/50">Never miss a deadline</p>
                </div>
             </div>
             
@@ -271,10 +271,10 @@ export function Landing() {
           <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-64 h-64 bg-purple-600/10 blur-[80px] rounded-full pointer-events-none z-[-1]" />
           <span className="font-label text-xs tracking-widest uppercase text-purple-400/70 mb-2 block animate-pulse">Why YUDO?</span>
           <h2 className="font-headline text-4xl md:text-5xl font-bold mb-4 text-white tracking-tight drop-shadow-lg">
-            The 4 Core Pillars
+            Four things YUDO does for you
           </h2>
           <p className="text-white/60 font-body text-xl font-light">
-            Everything about you, organically mapped into the Master Core.
+            One place for everything you would otherwise forget.
           </p>
         </div>
 
@@ -294,7 +294,7 @@ export function Landing() {
            </div>
 
            {/* The Overlay Boxes - Positioned logically over the image panels with extreme glassmorphism */}
-           <div className="absolute inset-0 z-20 pointer-events-auto">
+           <div className="absolute inset-0 z-20 pointer-events-auto hidden lg:block">
                
                {/* Panel 1 */}
                <div className="pillar-box absolute flex flex-col justify-start md:justify-center items-start md:items-center text-left md:text-center p-2 lg:p-4 overflow-hidden rounded-2xl hover:bg-white/5 hover:backdrop-blur-sm transition-all duration-300 hover:-translate-y-1 hover:shadow-[0_0_30px_rgba(168,85,247,0.2)] border border-transparent hover:border-purple-500/20 group/box" 
@@ -303,7 +303,7 @@ export function Landing() {
                     1. Document Vault
                   </h3>
                   <p className="text-white/60 font-body text-[8px] sm:text-[10px] md:text-sm lg:text-sm leading-tight md:leading-relaxed max-w-[90%] font-light group-hover/box:text-white/80 transition-colors">
-                    A secure drop-zone for passwords and unstructured files. YUDO absorbs absolute vectors instantly.
+                    Upload certificates, IDs and PDFs with a one-line description. Ask for them later in plain words.
                   </p>
                </div>
 
@@ -314,7 +314,7 @@ export function Landing() {
                     2. YUDO Memorizer
                   </h3>
                   <p className="text-white/60 font-body text-[8px] sm:text-[10px] md:text-sm lg:text-sm leading-tight md:leading-relaxed max-w-[90%] font-light group-hover/box:text-white/80 transition-colors">
-                    Your dynamic, ambient memory engine. Brain-dump casual thoughts, and YUDO maps events perfectly.
+                    Brain-dump deadlines and plans. YUDO puts them on your timeline and goals.
                   </p>
                </div>
 
@@ -322,10 +322,10 @@ export function Landing() {
                <div className="pillar-box absolute flex flex-col justify-start md:justify-center items-start md:items-center text-left md:text-center p-2 lg:p-4 overflow-hidden rounded-2xl hover:bg-white/5 hover:backdrop-blur-sm transition-all duration-300 hover:-translate-y-1 hover:shadow-[0_0_30px_rgba(168,85,247,0.2)] border border-transparent hover:border-purple-500/20 group/box" 
                     style={{ top: '38.6%', left: '70.5%', width: '20.2%', height: '23.2%' }}>
                   <h3 className="text-[10px] sm:text-sm md:text-lg lg:text-xl font-headline font-semibold text-transparent bg-clip-text bg-gradient-to-r from-white to-white/60 mb-2 px-3 py-1 border border-white/10 rounded-full shadow-[0_0_15px_rgba(255,255,255,0.05)] backdrop-blur-lg group-hover/box:border-purple-400/40 transition-colors">
-                    3. Effective Semantics
+                    3. Smart Notes
                   </h3>
                   <p className="text-white/60 font-body text-[8px] sm:text-[10px] md:text-sm lg:text-sm leading-tight md:leading-relaxed max-w-[90%] font-light group-hover/box:text-white/80 transition-colors">
-                    YUDO grasps meaning and math deep within raw text. Chaotic plans calculate instantly.
+                    Write "gave Rahul ₹500, got ₹300 back". Later ask who owes you, and YUDO does the maths.
                   </p>
                </div>
 
@@ -333,14 +333,50 @@ export function Landing() {
                <div className="pillar-box absolute flex flex-col justify-start md:justify-center items-start md:items-center text-left md:text-center p-2 lg:p-4 overflow-hidden rounded-2xl hover:bg-white/5 hover:backdrop-blur-sm transition-all duration-300 hover:-translate-y-1 hover:shadow-[0_0_30px_rgba(168,85,247,0.2)] border border-transparent hover:border-purple-500/20 group/box" 
                     style={{ top: '62.6%', left: '70.5%', width: '20.2%', height: '23.2%' }}>
                   <h3 className="text-[10px] sm:text-sm md:text-lg lg:text-xl font-headline font-semibold text-transparent bg-clip-text bg-gradient-to-r from-white to-white/60 mb-2 px-3 py-1 border border-white/10 rounded-full shadow-[0_0_15px_rgba(255,255,255,0.05)] backdrop-blur-lg group-hover/box:border-purple-400/40 transition-colors">
-                    4. Unified AI Agent
+                    4. One chat for everything
                   </h3>
                   <p className="text-white/60 font-body text-[8px] sm:text-[10px] md:text-sm lg:text-sm leading-tight md:leading-relaxed max-w-[90%] font-light group-hover/box:text-white/80 transition-colors">
-                    The master intelligence. Query logic, life tracking, or deep web through singular chat.
+                    Ask about anything you have stored from a single chat, and see which note or file the answer came from.
                   </p>
                </div>
                
            </div>
+        </div>
+
+        {/* Phones and tablets: the overlay text is unreadable on the image, so list the pillars instead */}
+        <div className="lg:hidden mt-6 grid gap-3 sm:grid-cols-2 max-w-6xl mx-auto">
+          {[
+            ['1. Document Vault', 'Upload certificates, IDs and PDFs with a one-line description. Ask for them later in plain words.'],
+            ['2. YUDO Memorizer', 'Brain-dump deadlines and plans. YUDO puts them on your timeline and goals.'],
+            ['3. Smart Notes', 'Write "gave Rahul ₹500, got ₹300 back". Later ask who owes you, and YUDO does the maths.'],
+            ['4. One chat for everything', 'Ask about anything you have stored from a single chat, and see which note or file the answer came from.'],
+          ].map(([t, d]) => (
+            <div key={t} className="rounded-2xl border border-white/10 bg-white/[0.03] p-5">
+              <h3 className="font-headline font-semibold text-white">{t}</h3>
+              <p className="mt-2 text-sm leading-relaxed text-white/60">{d}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* HOW IT WORKS */}
+      <section id="how-it-works" className="relative z-20 py-24 container mx-auto px-6">
+        <div className="reveal-section text-center max-w-2xl mx-auto mb-14">
+          <span className="font-label text-xs tracking-widest uppercase text-purple-400/70 mb-2 block">How it works</span>
+          <h2 className="font-headline text-4xl md:text-5xl font-bold text-white tracking-tight">Save it once. Ask any time.</h2>
+        </div>
+        <div className="grid gap-4 md:grid-cols-3 max-w-6xl mx-auto">
+          {[
+            ['01', 'Save', 'Upload a document, write a quick note, or tell YUDO about a deadline. It takes seconds.'],
+            ['02', 'Ask', 'Type a question the way you would ask a friend: "When is my Capgemini test?"'],
+            ['03', 'Get the answer', 'YUDO searches your own data and answers, showing which note or file it used.'],
+          ].map(([n, t, d]) => (
+            <div key={n} className="reveal-section rounded-2xl border border-white/10 bg-gradient-to-b from-white/[0.05] to-transparent p-7">
+              <span className="font-headline text-sm font-bold text-purple-300/80">{n}</span>
+              <h3 className="mt-4 font-headline text-xl font-semibold text-white">{t}</h3>
+              <p className="mt-2 text-sm leading-relaxed text-white/60">{d}</p>
+            </div>
+          ))}
         </div>
       </section>
 
@@ -357,7 +393,7 @@ export function Landing() {
                Built by a developer who believes memory is power
              </h3>
              <p className="font-body text-white/60 text-lg mb-8 leading-relaxed max-w-2xl font-light">
-               I am building YUDO to solve a visceral problem — we constantly lose track of profound information, let relationships slip, and waste hours searching basic files. YUDO is engineered to become your ultimate, highly-secured personal intelligence system.
+               I am building YUDO to solve a visceral problem — we constantly lose track of profound information, let relationships slip, and waste hours searching basic files. YUDO is my answer: one private place to keep it all, and one chat to find it again.
              </p>
              <div className="flex items-center justify-center md:justify-start gap-4">
                 <a href="https://github.com/vedant7115" target="_blank" rel="noreferrer" className="w-10 h-10 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-white/70 hover:text-white hover:bg-white/20 hover:border-white/30 transition-colors group/git">
@@ -383,7 +419,7 @@ export function Landing() {
                 Start building your <br />second brain today.
               </h2>
               <Link to="/signup" className="relative z-10 px-12 py-5 rounded-full bg-white text-black font-headline font-bold text-lg hover:scale-110 transition-all duration-300 shadow-[0_0_30px_rgba(255,255,255,0.4)] hover:shadow-[0_0_50px_rgba(168,85,247,0.6)] group overflow-hidden">
-                <span className="relative z-10">Initialize System</span>
+                <span className="relative z-10">Get started free</span>
                 <div className="absolute inset-0 z-0 bg-gradient-to-r from-white via-purple-100 to-white opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
               </Link>
            </div>
@@ -392,7 +428,7 @@ export function Landing() {
 
       {/* FOOTER */}
       <footer className="relative z-20 border-t border-white/5 bg-[#030303] py-12 flex justify-center text-center backdrop-blur-xl">
-        <p className="text-white/30 text-xs font-label tracking-widest uppercase hover:text-purple-400/70 transition-colors cursor-default">© {new Date().getFullYear()} YUDO. All systems nominal.</p>
+        <p className="text-white/30 text-xs font-label tracking-widest uppercase hover:text-purple-400/70 transition-colors cursor-default">© {new Date().getFullYear()} YUDO · Your second brain</p>
       </footer>
 
     </div>

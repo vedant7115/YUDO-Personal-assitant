@@ -1,13 +1,21 @@
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
-from services.supabase_client import supabase
-from services.gemini_service import generate_embedding, generate_response
-from services.hybrid_search import hybrid_search, rerank_candidates
-from middleware.auth import get_current_user
-from utils.text_splitter import split_text
-import pdfplumber
-import io
-import os
+"""
+HTTP routes for documents. Rules for what may be uploaded live in
+services/upload_rules.py, the pipeline in services/document_ingestion.py and
+read/delete/signed links in services/documents_service.py.
+"""
+import asyncio
 import logging
+from datetime import datetime, timedelta, timezone
+
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Request, UploadFile
+
+from middleware.auth import get_current_user
+from services import limits
+from services.document_ingestion import create_pending_document, process_document
+from services.documents_service import DocumentNotFound, delete_document, signed_file_url, SIGNED_URL_SECONDS
+from services.rate_limit import UPLOAD_PER_USER, limiter, user_or_ip
+from services.supabase_client import supabase
+from services.upload_rules import MAX_UPLOAD_BYTES, UploadRejected, check_upload_file, display_name
 
 logger = logging.getLogger(__name__)
 
@@ -15,226 +23,98 @@ router = APIRouter(prefix="/api/documents", tags=["Documents"])
 
 
 def format_file_size(size_bytes: int) -> str:
-    """Format bytes into human-readable string (e.g. 15.1 MB, 420 KB)."""
+    """Format bytes into a human-readable string (e.g. 15.1 MB, 420 KB)."""
     try:
         size = float(size_bytes)
     except (ValueError, TypeError):
         return "Unknown"
-
     if size <= 0:
         return "0 B"
-    for unit in ['B', 'KB', 'MB', 'GB']:
+    for unit in ["B", "KB", "MB", "GB"]:
         if size < 1024.0:
-            return f"{size:.1f} {unit}" if unit != 'B' else f"{int(size)} B"
+            return f"{size:.1f} {unit}" if unit != "B" else f"{int(size)} B"
         size /= 1024.0
     return f"{size:.1f} TB"
 
 
-@router.post("/upload-document")
+@router.post("/upload-document", status_code=202)
+@limiter.limit(UPLOAD_PER_USER, key_func=user_or_ip)
 async def upload_document(
+    request: Request,
+    background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
-    context: str = Form(""),
-    type: str = Form(""),
-    user=Depends(get_current_user)
+    context: str = Form("", max_length=300),
+    type: str = Form("", max_length=50),
+    user=Depends(get_current_user),
 ):
     """
-    Uploads document following the 2-step pending -> processed/failed flow:
-    1. Records document in 'documents' table with status='pending'
-    2. Runs text extraction, chunking, and embedding generation
-    3. Links embeddings with document_id and updates status to 'processed' or 'failed'
+    Check the file (size, type, magic bytes) and the plan's storage cap, create
+    a 'pending' documents row, answer 202 at once, and process the file in a
+    background task. The UI polls /list-documents until the status changes.
     """
-    file_bytes = await file.read()
-    size_bytes = len(file_bytes)
-    doc_context = context or type or "Uploaded document"
-    document_id = None
-
-    # Step 1: Insert pending record in documents table
-    doc_insert = supabase.table("documents").insert({
-        "user_id": user.id,
-        "filename": file.filename,
-        "description": doc_context,
-        "size_bytes": size_bytes,
-        "mime_type": file.content_type,
-        "status": "pending"
-    }).execute()
-
-    if not doc_insert.data:
-        raise HTTPException(status_code=500, detail="Failed to create document record in documents table")
-
-    document_id = doc_insert.data[0]["id"]
-
+    file_bytes = await file.read(MAX_UPLOAD_BYTES + 1)  # never read more than the limit
     try:
-        # Step 2: Upload to Supabase Storage
-        file_path = f"{user.id}/{int(__import__('time').time())}_{file.filename}"
-        supabase.storage.from_("documents").upload(
-            path=file_path,
-            file=file_bytes,
-            file_options={"content-type": file.content_type}
-        )
+        ext, mime_type = check_upload_file(file.filename, file_bytes)
+    except UploadRejected as err:
+        raise HTTPException(status_code=422, detail=str(err))
+    await asyncio.to_thread(limits.check_upload, user.id, len(file_bytes))  # LimitReached -> HTTP 402
 
-        supabase_url = os.getenv("SUPABASE_URL")
-        file_url = f"{supabase_url}/storage/v1/object/public/documents/{file_path}"
+    name = display_name(file.filename)
+    description = context or type or "Uploaded document"
+    document_id = await asyncio.to_thread(
+        create_pending_document, user.id, name, description, len(file_bytes), mime_type)
+    background_tasks.add_task(process_document, user.id, document_id, name, file_bytes, ext, mime_type, description)
+    return {"message": "Upload received. Processing...", "document_id": document_id, "status": "pending",
+            "size": format_file_size(len(file_bytes))}
 
-        # Step 3: Extract text
-        extracted_text = ""
-        if file.content_type == "application/pdf":
-            try:
-                with pdfplumber.open(io.BytesIO(file_bytes)) as pdf:
-                    pages_text = [page.extract_text() or "" for page in pdf.pages]
-                    extracted_text = "\n".join(pages_text).strip()
-            except Exception as pdf_err:
-                raise ValueError(f"Failed to parse PDF content: {pdf_err}")
-        else:
-            try:
-                extracted_text = file_bytes.decode("utf-8", errors="ignore")
-            except Exception:
-                extracted_text = f"File: {file.filename}"
 
-        if not extracted_text:
-            extracted_text = f"File: {file.filename} (No extractable text found)"
+@router.get("/{document_id}/file")
+def document_file(document_id: str, user=Depends(get_current_user)):
+    """A short-lived signed link to the user's own file (the bucket is private)."""
+    try:
+        return {"url": signed_file_url(user.id, document_id), "expires_in": SIGNED_URL_SECONDS}
+    except DocumentNotFound:
+        raise HTTPException(status_code=404, detail="Document not found")
 
-        # Step 4: Split into chunks & generate embeddings
-        chunks = split_text(extracted_text, chunk_size=1000, chunk_overlap=200)
-        insert_data = []
-        for i, chunk_text in enumerate(chunks):
-            chunk_content = f"Context: {doc_context}\nChunk {i+1}/{len(chunks)}\nContent:\n{chunk_text}"
-            embedding = generate_embedding(chunk_content)
-            insert_data.append({
-                "user_id": user.id,
-                "document_id": document_id,
-                "content": chunk_content,
-                "embedding": embedding,
-                "source_type": "document",
-                "file_url": file_url,
-                "context": doc_context
-            })
 
-        if insert_data:
-            supabase.table("embeddings").insert(insert_data).execute()
-
-        # Step 5: Mark document as processed
-        if document_id:
-            supabase.table("documents").update({
-                "status": "processed",
-                "file_url": file_url,
-                "size_bytes": size_bytes
-            }).eq("id", document_id).execute()
-
-        return {
-            "message": "Document processed and indexed successfully",
-            "document_id": document_id,
-            "status": "processed",
-            "file_url": file_url,
-            "size_bytes": size_bytes,
-            "size": format_file_size(size_bytes)
-        }
-
-    except Exception as err:
-        logger.error(f"Error processing document {file.filename}: {err}", exc_info=True)
-        # Mark document as failed with exact error message
-        if document_id:
-            try:
-                supabase.table("documents").update({
-                    "status": "failed",
-                    "error_message": str(err)
-                }).eq("id", document_id).execute()
-            except Exception as upd_err:
-                logger.error(f"Failed to update document error status: {upd_err}")
-
-        raise HTTPException(
-            status_code=422 if isinstance(err, ValueError) else 500,
-            detail=f"Document extraction/processing failed: {str(err)}"
-        )
+@router.delete("/{document_id}")
+def remove_document(document_id: str, user=Depends(get_current_user)):
+    """Delete a document, its stored file, and all of its search chunks."""
+    try:
+        delete_document(user.id, document_id)
+    except DocumentNotFound:
+        raise HTTPException(status_code=404, detail="Document not found")
+    return {"message": "Document deleted"}
 
 
 @router.get("/list-documents")
-async def list_documents(user=Depends(get_current_user)):
-    """
-    Retrieve all uploaded documents for the user from the primary documents table.
-    Falls back gracefully to embeddings table if documents table is empty/unmigrated.
-    """
-    # 1. Try querying primary documents table
-    try:
-        response = supabase.table("documents") \
-            .select("*") \
-            .eq("user_id", user.id) \
-            .order("created_at", desc=True) \
-            .execute()
-        
-        if response.data and len(response.data) > 0:
-            docs = []
-            for row in response.data:
-                size_bytes = row.get("size_bytes", 0)
-                created_at = row.get("created_at", "")
-                date_str = created_at.split("T")[0] if "T" in created_at else created_at
-                docs.append({
-                    "id": row["id"],
-                    "name": row.get("filename") or "Unknown Document",
-                    "description": row.get("description", ""),
-                    "size": format_file_size(size_bytes),
-                    "size_bytes": size_bytes,
-                    "status": row.get("status", "processed"),
-                    "error_message": row.get("error_message"),
-                    "date": date_str,
-                    "url": row.get("file_url", "")
-                })
-            return docs
-    except Exception as e:
-        logger.warning(f"Could not read from documents table, falling back: {e}")
-
-    # 2. Fallback to embeddings records for backwards compatibility
-    response = supabase.table("embeddings") \
-        .select("id, file_url, context, created_at") \
-        .eq("user_id", user.id) \
-        .eq("source_type", "document") \
-        .order("created_at", desc=True) \
-        .execute()
-
-    docs = []
-    seen_urls = set()
-    for row in response.data or []:
-        file_url = row.get("file_url", "")
-        if not file_url or file_url in seen_urls:
-            continue
-        seen_urls.add(file_url)
-        storage_filename = file_url.split("/")[-1]
-        display_name = storage_filename.split("_", 1)[-1] if "_" in storage_filename else storage_filename
-        created_at = row.get("created_at", "")
-        date_str = created_at.split("T")[0] if "T" in created_at else created_at
-        docs.append({
-            "id": row["id"],
-            "name": display_name or "Unknown Document",
-            "description": row.get("context", ""),
-            "size": "Unknown",
-            "size_bytes": 0,
-            "status": "processed",
-            "date": date_str,
-            "url": file_url
-        })
-
-    return docs
+def list_documents(user=Depends(get_current_user)):
+    """The user's documents, newest first. Files are opened via /{id}/file."""
+    rows = supabase.table("documents").select("*").eq("user_id", user.id) \
+        .order("created_at", desc=True).execute().data or []
+    return [_present(row) for row in rows]
 
 
-@router.get("/search-document")
-async def search_document(query: str, user=Depends(get_current_user)):
-    """
-    Hybrid semantic + keyword search over documents with LLM re-ranking.
-    """
-    if not query:
-        raise HTTPException(status_code=400, detail="Query is required")
+# A background task dies with its server process (deploy, restart). A row
+# still 'pending' after this long will never finish, so show it as failed.
+STALE_PENDING = timedelta(minutes=10)
 
-    # 1. Hybrid Search (pgvector cosine + keyword full-text via RRF)
-    candidates = await hybrid_search(query=query, user_id=user.id, source_type="document", match_count=8)
 
-    if not candidates:
-        return {"answer": "I couldn't find relevant documents for your query.", "matches": []}
-
-    # 2. Re-rank Step using Groq (logged in agent_logs)
-    reranked_matches = await rerank_candidates(query=query, candidates=candidates, user_id=user.id, top_k=5)
-
-    # 3. Grounded generation using re-ranked context
-    context_text = "\n---\n".join(m.get("content", "") for m in reranked_matches)
-    answer = generate_response(query, context_text)
-
-    return {"answer": answer, "matches": reranked_matches}
-
+def _present(row: dict) -> dict:
+    status, error = row.get("status", "processed"), row.get("error_message")
+    created = row.get("created_at") or ""
+    if status == "pending" and created:
+        age = datetime.now(timezone.utc) - datetime.fromisoformat(created.replace("Z", "+00:00"))
+        if age > STALE_PENDING:
+            status, error = "failed", "Processing was interrupted. Please upload the file again."
+    return {
+        "id": row["id"],
+        "name": row.get("filename") or "Unknown Document",
+        "description": row.get("description", ""),
+        "size": format_file_size(row.get("size_bytes", 0)),
+        "size_bytes": row.get("size_bytes", 0),
+        "status": status,
+        "error_message": error,
+        "date": created.split("T")[0],
+        "has_file": bool(row.get("storage_path") or row.get("file_url")),
+    }
