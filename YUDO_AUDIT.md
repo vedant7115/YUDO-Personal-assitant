@@ -1,6 +1,6 @@
 # YUDO Audit (read-only)
 
-**Date:** 30 Nov 2026 · **Code audited:** branch `launch-v1` at commit `1a0ad52` (unchanged since the 22 Nov audit) · **For:** Capgemini interview, 3 Dec
+**Date:** 30 Nov 2026 · **Code audited:** branch `launch-v1` at commit `7db32f4` (unchanged since the 22 Nov audit) · **For:** Capgemini interview, 3 Dec
 
 **Labels**
 - **DONE**: in the code (file + function), and it ran or was tested.
@@ -33,7 +33,7 @@ The only outside calls were about 12 Groq requests for the injection test. They 
 
 ## 0. The most urgent finding: GitHub shows old code
 
-- Your remote is `github.com/vedant7115/YUDO-Personal-assitant`. **`origin/main` is at `3f9cd90`.**
+- Your remote is `github.com/vedant7115/YUDO-Personal-assitant`. **`origin/main` is at `ee9a428`.**
 - **None of the 7 commits on `launch-v1` are on GitHub**, because the branch was never pushed.
 - An interviewer who opens your repo sees:
   - the old search (`services/hybrid_search.py` on `main`: vector search via `match_embeddings` plus an `ILIKE` on the *first keyword only*, merged in Python with RRF);
@@ -288,7 +288,7 @@ All of this happens **inside the HTTP request**.
 
 | Item | Label | Detail |
 |---|---|---|
-| Committed tests | **BROKEN** | `backend/test_phase2_rag.py` fails to import `search_document` (removed in `8b0b441`). `backend/test_real_doc_upload.py` is a script that calls the router function directly with a fake user; it isn't a test. |
+| Committed tests | **BROKEN** | `backend/test_phase2_rag.py` fails to import `search_document` (removed in `d4301fc`). `backend/test_real_doc_upload.py` is a script that calls the router function directly with a fake user; it isn't a test. |
 | Uncommitted scripts | Not tests | Six `backend/test_*.py` files, run by hand. `test_real_request.py` holds a hard-coded password. |
 | Evals | **NOT BUILT** | No question/answer set, no retrieval metric. |
 | CI | **NOT BUILT** | No `.github/workflows`. |

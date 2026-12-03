@@ -7,7 +7,7 @@ Numbers are measured only. Updated after each phase.
 
 | # | Item | Status | Where | Evidence |
 |---|------|--------|-------|----------|
-| 1 | Remove shared-client auth router | **DONE** | deleted `backend/routers/auth.py`; include removed from `backend/main.py` | commit cb63ecd; app imports with 33 routes; frontend never called `/api/auth` |
+| 1 | Remove shared-client auth router | **DONE** | deleted `backend/routers/auth.py`; include removed from `backend/main.py` | commit 266644e; app imports with 33 routes; frontend never called `/api/auth` |
 | 1 | Credential files | **DONE** | `backend/test_real_request.py` (hard-coded password) deleted locally | `git log --all -- backend/test_real_request.py` = 0 commits, so it was never on GitHub. **Owner still rotates that password.** |
 | 2 | Retrieved text as a data block | **DONE** | `services/agent_guard.py::wrap_retrieved`, `prompts/agent.py::build_data_message`, `services/chat_service.py::build_messages` | `test_retrieved_data_is_not_in_the_system_prompt`, `test_retrieved_text_cannot_close_the_data_block` |
 | 2 | Write tools only on an explicit user request | **DONE** | `agent_guard.py::allowed_tools`, `chat_service.py::run_tool_call` refuses calls not offered | `test_injected_write_calls_are_never_executed` (3 docs), `test_write_tools_not_offered_on_read_questions` (3), `test_user_requested_write_still_works` |
@@ -74,7 +74,7 @@ Honest limits:
 | 13 | ESLint | **DONE** | 23 errors → **0** (5 react-hooks/exhaustive-deps warnings remain) | `npm run lint` in CI |
 | 13 | npm vulnerabilities | **DONE** | `npm audit fix`: 3 high → **0** (production and dev) | `npm audit --omit=dev --audit-level=high` in CI |
 | 13 | Pinned deps | **DONE** | `backend/requirements.txt` (exact versions), `requirements-dev.txt` | CI installs them on a fresh runner |
-| 13 | CI + badge | **DONE** | `.github/workflows/ci.yml`; badge in `README.md` | first GitHub run: **success** for both jobs (run 46412209480, commit 1d5db88) |
+| 13 | CI + badge | **DONE** | `.github/workflows/ci.yml`; badge in `README.md` | first GitHub run: **success** for both jobs (run 46412209480, commit a7e9313) |
 | 14 | /health checks the DB, version | **DONE** | `main.py::health` (503 if the DB is down), `/version` | `tests/test_health.py` (2 tests); against production: 200, database ok, 1,509 ms (cold) |
 | — | Legacy code removed | **DONE** | old Express backend (`backend/src`), static HTML `frontend/`, root `connector.py`, `stitch_login.html`, stale `database/schema.sql` | still in git history |
 
@@ -94,7 +94,7 @@ Honest limits:
 | 15 | Real client IP behind the proxy | **DONE** | uvicorn `--proxy-headers --forwarded-allow-ips="*"` | Prod-mode run: 122 requests with one `X-Forwarded-For` IP → 120 × 200, 2 × 429; a different IP → 200; `/health` stays exempt |
 | 15 | Missing frontend env shows an error | **DONE** | `frontend-new/src/lib/api.ts`, `lib/supabase.ts` log a clear console error in a production build without `VITE_*` values | lint 0 errors, tsc clean |
 | 15 | `docs/DEPLOYMENT.md` | **DONE** | rewritten: order of steps, env table, Supabase auth URLs, 11 live checks, free-tier limits, rollback, troubleshooting | — |
-| 16 | Deploy and verify live | **DONE** | Render `yudo-api` (free, Singapore, branch `launch-v1`) and Vercel project `yudo` (branch `launch-v1`), both commit `8c7c8f2` | See "Live verification" below |
+| 16 | Deploy and verify live | **DONE** | Render `yudo-api` (free, Singapore, branch `launch-v1`) and Vercel project `yudo` (branch `launch-v1`), both commit `c599f8c` | See "Live verification" below |
 | 17 | PR to main | **NOT BUILT** | — | — |
 
 ### Live verification (2026-12-01, https://yudo-azure.vercel.app → https://yudo-api.onrender.com)

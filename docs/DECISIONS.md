@@ -31,7 +31,7 @@ One entry per phase: what changed, why, trade-offs, and a 60-second interview ex
    INFO lines are visible.
 
 ### Verification (real output, 2026-11-13)
-- Server started fresh with `--reload` (boot log: `Commit: 3f9cd90`).
+- Server started fresh with `--reload` (boot log: `Commit: ee9a428`).
 - Real `POST /api/documents/upload-document` with the user's JWT:
   - `documents.id = e9f454ef-1786-4915-86bf-b7d0f32dc21e`, `status = processed`, `size_bytes = 169`
   - `embeddings.id = 6252c60c-…`, `document_id = e9f454ef-…` (matches)

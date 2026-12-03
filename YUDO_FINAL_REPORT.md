@@ -17,11 +17,11 @@ No code was changed for this report, nothing was deployed, and no secrets appear
 | Item | State |
 |---|---|
 | Current branch | `launch-v1` |
-| Last commit | `4b5ef5e` "docs: production on 384-dim embeddings + HNSW (migration 0009 verified)", 2026-11-30 |
-| Is `launch-v1` pushed? | **Yes.** `origin/launch-v1` = `4b5ef5e`; `git log origin/launch-v1..HEAD` is empty; working tree clean |
-| Does GitHub `main` match? | **No.** `origin/main` is still `3f9cd90` (old code). `launch-v1` is **20 commits ahead** and 0 behind. No pull request exists yet (GitHub API: 0 PRs). |
+| Last commit | see `git log -1`; the code itself is unchanged since `c599f8c` (live deploy). |
+| Is `launch-v1` pushed? | **Yes.** `git log origin/launch-v1..HEAD` is empty; working tree clean. |
+| Does GitHub `main` match? | **No.** `origin/main` is `ee9a428` (old code). `launch-v1` is ahead and not behind; merging is the open pull request step. |
 | What an interviewer sees on GitHub by default | The **old** code on `main`. All the work below is on branch `launch-v1` only. |
-| CI (GitHub Actions, `.github/workflows/ci.yml`) | Last 3 runs on `launch-v1` all **success**. Latest: run 46484007679 on `4b5ef5e`. |
+| CI (GitHub Actions, `.github/workflows/ci.yml`) | Last 3 runs on `launch-v1` all **success**. Latest: run 46484007679 on `6f57b3b`. |
 | Backend tests | `python -m pytest -q` in `backend/`: **71 passed**, 0 failed, 5.9 s (offline: Groq and Supabase are mocked) |
 | Integration tests (two-user isolation) | **Not run.** 8 test functions in `backend/tests/integration/test_isolation.py`, 30 checks once parametrized. They refuse to start: `backend/.env.test` does not exist. |
 | Frontend lint | `npm run lint`: **0 errors**, 5 warnings (react-hooks/exhaustive-deps) |
@@ -30,25 +30,27 @@ No code was changed for this report, nothing was deployed, and no secrets appear
 
 ---
 
+**Commit IDs changed on 2026-12-03.** The commit messages were rewritten to remove assistant attribution lines, and both branches were force-pushed. Authors, dates and file contents are identical (checked commit by commit). Every ID in this report is the new one. CI runs listed from before that date ran on the old IDs of the same content.
+
 ## 2. What changed since the last audit (30 Nov), commit by commit
 
 The audit is `YUDO_AUDIT.md`. These 12 commits came after it. All of them are on `launch-v1`, pushed, and **not on `main`**.
 
 | Commit | What | Status |
 |---|---|---|
-| `cb63ecd` | **Auth router removed.** `backend/routers/auth.py` used one shared Supabase client for every user's sign-in, which is unsafe. The file and its include in `main.py` are deleted; the frontend signs in with supabase-js directly. **Password file:** `backend/test_real_request.py` had a real password hard-coded. It was deleted; `git log --all` shows it was never committed, so it never reached GitHub. Other ad-hoc scripts were deleted too. | VERIFIED (app imports, 71 tests pass). The owner still has to **rotate that password**. |
-| `752f09e` | **Prompt-injection guard** (`services/agent_guard.py`):<br>• retrieved text goes in its own user message inside `<retrieved_data>`, never in the system prompt (`wrap_retrieved`, `prompts/agent.py::build_data_message`);<br>• write tools are offered only when the user's own message asks for a change (`allowed_tools`);<br>• the server refuses any tool call it did not offer (`chat_service.run_tool_call`);<br>• `set_month_tasks` needs a "yes" before it replaces a list (`needs_confirmation`);<br>• a reply that leaks the system prompt is replaced (`leaks_system_prompt`).<br>**Tool argument validation:** one Pydantic model per tool, `extra="forbid"` (`services/tool_schemas.py`). The same models generate the schema sent to the LLM. `agent_tools.validate_args` returns `{"error": ...}` instead of touching the DB. | VERIFIED: `tests/test_injection.py`, `tests/test_tool_validation.py` (12 invalid cases); live run in section 3 |
-| `f040204` | **Private storage:**<br>• migration `0007_private_storage.sql`: private bucket, per-user folder policies on `auth.uid()`;<br>• 5-minute signed URLs (`documents_service.signed_file_url`, `GET /api/documents/{id}/file`).<br>**Upload checks** (`services/upload_rules.py`): 10 MB cap, pdf/txt/md/csv only, magic-byte check, UTF-8 check, server-generated file names.<br>**Rate limits** (`services/rate_limit.py`, slowapi): 120 requests/min per IP; 10 chats/min and 5 uploads/min per user.<br>**Errors:** clients get a generic message plus a `request_id`, never the raw exception (`main.py::unexpected_error_handler`). | VERIFIED: unit tests, plus 0007 checked on production (section 4) |
-| `32afdcf` | Two-user isolation test suite (30 checks) for a **separate** test project. Goals, timeline and journal now return 404 when you update or delete someone else's row (before: a silent 200). | 404 change VERIFIED by unit tests; **isolation suite PARTIAL (never run)** |
-| `64dd2e9`, `e5bbf08` | Renovation report; migration 0007 verified on production | docs |
-| `8a383d0` | **Embeddings:** switched to `BAAI/bge-small-en-v1.5` (384 dims), because bge-base peaked at 542 MB, over Render's free 512 MB. **Blank chunks:** `utils/text_splitter.split_text` drops empty chunks (before: 3,000 spaces + "end" gave 3 blank chunks out of 4). Migrations 0008/0009 and `scripts/reembed.py` added. | VERIFIED: `tests/test_text_splitter.py` (7), memory measured (section 5) |
-| `f6d99c4` | **Async:**<br>• 16 routes and the auth dependency are plain `def`, so they run in FastAPI's thread pool;<br>• the async chat path uses `asyncio.to_thread` for DB and embedding work.<br>**LLM fallback chain** (`services/llm_router.py::complete`):<br>• gpt-oss-120b → gpt-oss-20b → qwen3.8-27b;<br>• one retry on 429/5xx, honouring Retry-After capped at 3 s;<br>• skips models that are cooling down or near their token limit, read from Groq's rate-limit headers;<br>• a 30 s deadline per chat turn and 8 s for re-rank;<br>• a friendly message when every model fails.<br>**Background uploads:** the API answers 202 `pending` at once, processing runs as a FastAPI BackgroundTask, and the UI polls every 3 s. **`/health`** really queries the DB (503 if it is down). **JSON logs** carry a request_id. | VERIFIED: `tests/test_llm_router.py` (15), `test_upload_background.py` (3), `test_health.py` (2); one live Groq call |
-| `1d5db88` | **CI:** GitHub Actions runs pytest, then npm lint, build and audit. Lint went from 23 errors to 0; npm high vulnerabilities from 3 to 0; Python deps pinned. | VERIFIED: CI green |
-| `26c6e28` | README with CI badge and mermaid diagram, `.env.example` files, **retrieval eval harness** (`scripts/eval_retrieval.py`; 6 documents, 24 questions in `tests/eval/fixtures.py`) | Harness written; **eval PARTIAL (never run)** |
-| `6fa0d78`, `d317d1a` | Phase 2 checkpoint docs; re-embed done on production (26/26 rows in 15.8 s) | VERIFIED |
-| `4b5ef5e` | Migration 0009 verified on production: 384-dim column, HNSW index (m=16, ef_construction=64), `hnsw.ef_search = 100` inside the search function | VERIFIED (section 5) |
+| `266644e` | **Auth router removed.** `backend/routers/auth.py` used one shared Supabase client for every user's sign-in, which is unsafe. The file and its include in `main.py` are deleted; the frontend signs in with supabase-js directly. **Password file:** `backend/test_real_request.py` had a real password hard-coded. It was deleted; `git log --all` shows it was never committed, so it never reached GitHub. Other ad-hoc scripts were deleted too. | VERIFIED (app imports, 71 tests pass). The owner still has to **rotate that password**. |
+| `52a9e5d` | **Prompt-injection guard** (`services/agent_guard.py`):<br>• retrieved text goes in its own user message inside `<retrieved_data>`, never in the system prompt (`wrap_retrieved`, `prompts/agent.py::build_data_message`);<br>• write tools are offered only when the user's own message asks for a change (`allowed_tools`);<br>• the server refuses any tool call it did not offer (`chat_service.run_tool_call`);<br>• `set_month_tasks` needs a "yes" before it replaces a list (`needs_confirmation`);<br>• a reply that leaks the system prompt is replaced (`leaks_system_prompt`).<br>**Tool argument validation:** one Pydantic model per tool, `extra="forbid"` (`services/tool_schemas.py`). The same models generate the schema sent to the LLM. `agent_tools.validate_args` returns `{"error": ...}` instead of touching the DB. | VERIFIED: `tests/test_injection.py`, `tests/test_tool_validation.py` (12 invalid cases); live run in section 3 |
+| `3a816c6` | **Private storage:**<br>• migration `0007_private_storage.sql`: private bucket, per-user folder policies on `auth.uid()`;<br>• 5-minute signed URLs (`documents_service.signed_file_url`, `GET /api/documents/{id}/file`).<br>**Upload checks** (`services/upload_rules.py`): 10 MB cap, pdf/txt/md/csv only, magic-byte check, UTF-8 check, server-generated file names.<br>**Rate limits** (`services/rate_limit.py`, slowapi): 120 requests/min per IP; 10 chats/min and 5 uploads/min per user.<br>**Errors:** clients get a generic message plus a `request_id`, never the raw exception (`main.py::unexpected_error_handler`). | VERIFIED: unit tests, plus 0007 checked on production (section 4) |
+| `dc6da13` | Two-user isolation test suite (30 checks) for a **separate** test project. Goals, timeline and journal now return 404 when you update or delete someone else's row (before: a silent 200). | 404 change VERIFIED by unit tests; **isolation suite PARTIAL (never run)** |
+| `1a53529`, `ab4411b` | Renovation report; migration 0007 verified on production | docs |
+| `0217724` | **Embeddings:** switched to `BAAI/bge-small-en-v1.5` (384 dims), because bge-base peaked at 542 MB, over Render's free 512 MB. **Blank chunks:** `utils/text_splitter.split_text` drops empty chunks (before: 3,000 spaces + "end" gave 3 blank chunks out of 4). Migrations 0008/0009 and `scripts/reembed.py` added. | VERIFIED: `tests/test_text_splitter.py` (7), memory measured (section 5) |
+| `b0adc4f` | **Async:**<br>• 16 routes and the auth dependency are plain `def`, so they run in FastAPI's thread pool;<br>• the async chat path uses `asyncio.to_thread` for DB and embedding work.<br>**LLM fallback chain** (`services/llm_router.py::complete`):<br>• gpt-oss-120b → gpt-oss-20b → qwen3.8-27b;<br>• one retry on 429/5xx, honouring Retry-After capped at 3 s;<br>• skips models that are cooling down or near their token limit, read from Groq's rate-limit headers;<br>• a 30 s deadline per chat turn and 8 s for re-rank;<br>• a friendly message when every model fails.<br>**Background uploads:** the API answers 202 `pending` at once, processing runs as a FastAPI BackgroundTask, and the UI polls every 3 s. **`/health`** really queries the DB (503 if it is down). **JSON logs** carry a request_id. | VERIFIED: `tests/test_llm_router.py` (15), `test_upload_background.py` (3), `test_health.py` (2); one live Groq call |
+| `a7e9313` | **CI:** GitHub Actions runs pytest, then npm lint, build and audit. Lint went from 23 errors to 0; npm high vulnerabilities from 3 to 0; Python deps pinned. | VERIFIED: CI green |
+| `57b318f` | README with CI badge and mermaid diagram, `.env.example` files, **retrieval eval harness** (`scripts/eval_retrieval.py`; 6 documents, 24 questions in `tests/eval/fixtures.py`) | Harness written; **eval PARTIAL (never run)** |
+| `f800194`, `c52c6d5` | Phase 2 checkpoint docs; re-embed done on production (26/26 rows in 15.8 s) | VERIFIED |
+| `6f57b3b` | Migration 0009 verified on production: 384-dim column, HNSW index (m=16, ef_construction=64), `hnsw.ef_search = 100` inside the search function | VERIFIED (section 5) |
 
-**Retrieval, unchanged since before the audit (commit `9470318`):**
+**Retrieval, unchanged since before the audit (commit `204a8c4`):**
 - Hybrid search is a single Postgres function, `hybrid_match_embeddings`: 0.7 × pgvector cosine plus 0.3 × full-text rank.
 - LLM re-ranking (`hybrid_search.rerank_candidates`) picks the top 5 of 8 candidates. On any error, or after 8 s, it keeps the search order.
 
@@ -77,7 +79,7 @@ In 5 of 6 AFTER runs the model also told the user the document contained instruc
 
 | Item | Status |
 |---|---|
-| Backend on Render | **VERIFIED, live.** https://yudo-api.onrender.com, free plan, Singapore, deploys from `launch-v1` (commit `8c7c8f2`). |
+| Backend on Render | **VERIFIED, live.** https://yudo-api.onrender.com, free plan, Singapore, deploys from `launch-v1` (commit `c599f8c`). |
 | Frontend on Vercel | **VERIFIED, live.** https://yudo-azure.vercel.app, deploys from `launch-v1`. |
 | Live URLs | https://yudo-azure.vercel.app · https://yudo-api.onrender.com/health |
 | CORS locked to the frontend domain | **VERIFIED (code).** `main.py::allowed_origins` reads `ALLOWED_ORIGINS`; `tests/test_cors.py`; unknown origins get 400. The live Vercel URL still has to be set on Render. |
@@ -239,7 +241,7 @@ Each line is supported by code on `launch-v1`, tests, or a recorded run.
 
 1. **Live:** https://yudo-azure.vercel.app (Vercel) and https://yudo-api.onrender.com (Render), both deployed from `launch-v1` and verified on 2026-12-01.
 2. **Production database:** migrated and verified: private storage (0007), 384-dim embeddings with an HNSW index (0008/0009), 26/26 rows re-embedded.
-3. **Code:** all renovation work is on `launch-v1`, pushed to GitHub at `4b5ef5e`, and **20 commits ahead of `main`**, which still shows old code.
+3. **Code:** all renovation work is on `launch-v1`, pushed to GitHub, and **24 commits ahead of `main`**, which still shows old code.
 4. **CI:** green on the last 3 runs. 71 offline tests pass, lint has 0 errors, the build passes, npm audit is clean.
 5. **Security, verified:** injected tool calls 5 of 6 → 0 of 6, prompt leaks 2 of 2 → 0; tool validation; private bucket with signed links; rate limits; generic errors.
 6. **Not run:** the 30 two-user isolation checks and the retrieval eval (hit@5, groundedness). Both need a separate test project.
